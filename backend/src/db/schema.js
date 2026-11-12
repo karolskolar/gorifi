@@ -1596,6 +1596,43 @@ function initDb() {
   rekeyLegacyHandOverRows();
   // WA-T5 — `unresolved` for rows written before the column existed (idempotent).
   backfillNotificationUnresolved();
+
+  migrateAdminSessions();
+}
+
+// Admin sessions, ONE ROW PER DEVICE (PO 2026-11-12). Replaces the single
+// `settings('admin_token')` row, whose `INSERT OR REPLACE` meant every login — the
+// iPhone's, the Mac's, a Google one — logged every other device out (the prod log
+// showed 22 alternating logins in 12 days). Only the SHA-256 of a token is stored
+// (`hashLoginToken`, as for magic-link tokens): a copied database file opens nothing.
+// `routes/admin.js` mints / ends rows, `middleware/admin-auth.js` reads them.
+function migrateAdminSessions() {
+  bdb.exec(`
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  // One-time carry-over of the legacy row, so the deploy logs nobody out. Its own
+  // expiry is kept (no extension). The legacy row is deleted either way — an
+  // unreadable one opened nothing before and must not linger as a credential.
+  try {
+    const legacy = bdb.prepare("SELECT value FROM settings WHERE key = 'admin_token'").get();
+    if (!legacy) return;
+    let parsed = null;
+    try { parsed = JSON.parse(legacy.value); } catch { parsed = null; }
+    bdb.transaction(() => {
+      if (parsed && typeof parsed.token === 'string' && parsed.token
+          && Number.isFinite(parsed.expiry) && parsed.expiry > Date.now()) {
+        bdb.prepare('INSERT OR IGNORE INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)')
+          .run(hashLoginToken(parsed.token), parsed.expiry);
+      }
+      bdb.prepare("DELETE FROM settings WHERE key = 'admin_token'").run();
+    })();
+  } catch (e) {
+    console.error('Migration error (admin_sessions carry-over):', e.message);
+  }
 }
 
 // ── The outbox table's ONE definition (WA-T1) ───────────────────────────────────

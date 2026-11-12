@@ -1,7 +1,12 @@
 // FUP-T27 — THE ONE HOME OF THE SUITE'S ADMIN REQUEST PATH.
 //
+// ⚠ 2026-11-12: THE ROOT CAUSE BELOW IS GONE — admin sessions are one row PER DEVICE
+// (`admin_sessions`), so a login elsewhere no longer kills a cached token. The retry
+// stays: a token still dies on expiry, on its own logout, and on an admin password
+// change (which ends every session). The history, kept for the measurements:
+//
 // ⚠ WHY THIS FILE EXISTS, measured during PI-T3 (docs/learnings/10-portal-ia.md §10).
-// The backend keeps exactly ONE `admin_token` row (`routes/admin.js` does an
+// The backend kept exactly ONE `admin_token` row (`routes/admin.js` does an
 // `INSERT OR REPLACE` on a single settings row), so **every** `POST /api/admin/login`
 // anywhere in the suite REPLACES it. A login whose response lands after its own test
 // already timed out still rotates that row — and every spec file holding a token minted
@@ -24,8 +29,8 @@
 // timeout, which is the same class of defect this file was written to remove.
 //
 // ⚠⚠ DO NOT ADOPT THIS IN A SPEC WHOSE SUBJECT IS AUTHENTICATION ITSELF.
-// `api-security.spec.js` tests token STALENESS on purpose („a STALE token (rotated out
-// by a later login) logs out nothing — the live session survives", and its non-vacuity
+// `api-security.spec.js` tests token STALENESS on purpose („a STALE token (its own
+// session already ended) logs out nothing — the live session survives", and its non-vacuity
 // gate „the stale token is genuinely dead" asserts 401). A helper that re-authenticates
 // turns that 401 into a 200 and silently deletes the test's meaning. That is not a
 // hypothetical: `admin-token-retry.spec.js` §4 DEMONSTRATES it — it runs api-security's

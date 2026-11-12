@@ -1,22 +1,19 @@
-import db from '../db/schema.js';
+import db, { hashLoginToken } from '../db/schema.js';
 
-// Validate the admin session token stored in the settings table.
-// The token is issued at POST /api/admin/login and stored under the
-// 'admin_token' key as JSON { token, expiry }. This mirrors the logic in
-// admin.js's /verify route so both share one source of truth.
+// Validate an admin session token. Tokens are issued by `routes/admin.js`
+// `mintAdminToken()` (password AND Google login) and live in `admin_sessions`, ONE
+// ROW PER DEVICE, stored as the SHA-256 of the token (PO 2026-11-12 — before, one
+// `settings('admin_token')` row meant every login logged every other device out).
+// `POST /api/admin/verify` and the public logout read through this same function, so
+// the three cannot drift.
 function isValidAdminToken(token) {
-  if (!token) return false;
+  // A header is a string or absent; anything else (an array from a repeated header)
+  // opens nothing — and never reaches `createHash`, which would throw.
+  if (typeof token !== 'string' || !token) return false;
 
-  const setting = db.prepare("SELECT value FROM settings WHERE key = 'admin_token'").get();
-  if (!setting) return false;
-
-  try {
-    const { token: storedToken, expiry } = JSON.parse(setting.value);
-    return token === storedToken && Date.now() < expiry;
-  } catch (e) {
-    // Malformed stored token
-    return false;
-  }
+  const row = db.prepare('SELECT expires_at FROM admin_sessions WHERE token_hash = ?')
+    .get(hashLoginToken(token));
+  return !!row && Date.now() < row.expires_at;
 }
 
 // Express middleware: reject any request that does not carry a valid admin

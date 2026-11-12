@@ -14,10 +14,15 @@ import { stripComments } from '../helpers/source-pins.js'
 // only by „the suite went green once" is unfalsifiable — so the mechanism is rotated
 // here DELIBERATELY, from a second request context, and the recovery is asserted.
 //
-// The mechanism, in one line: the backend keeps ONE `admin_token` row and every
-// `POST /api/admin/login` REPLACES it, so any login anywhere — including one whose
-// response lands after its own test already timed out — kills every token the suite
+// The mechanism, in one line: the backend kept ONE `admin_token` row and every
+// `POST /api/admin/login` REPLACED it, so any login anywhere — including one whose
+// response lands after its own test already timed out — killed every token the suite
 // cached earlier.
+//
+// ⚠ 2026-11-12: one admin session PER DEVICE (`admin_sessions`) — a login elsewhere no
+// longer kills a cached token. A token still DIES (its own logout, expiry, an admin
+// password change), so the four properties below still hold; `rotateFromElsewhere()`
+// now ends the token's session from the other context, then mints a fresh one there.
 //
 // Four properties, in the order they have to be believed:
 //   §1  THE DEFECT ITSELF — a cached token 401s after somebody else logs in. This is the
@@ -61,11 +66,17 @@ function countingCtx(target) {
   })
 }
 
-/** Rotate the single `admin_token` row from ANOTHER context — the real mechanism. */
-async function rotateFromElsewhere() {
-  const token = await loginAdmin(rotator)
-  expect(token, 'the rotation minted a token').toBeTruthy()
-  return token
+/**
+ * Kill `token` from ANOTHER context — its own logout, since a second login no longer
+ * does it (one session per device, 2026-11-12) — and return a fresh live token minted
+ * there.
+ */
+async function rotateFromElsewhere(token = adminToken) {
+  const out = await rotator.post('/api/admin/logout', { headers: { 'X-Admin-Token': token } })
+  expect(out.status(), 'the other context ended the session').toBe(200)
+  const live = await loginAdmin(rotator)
+  expect(live, 'the rotation minted a token').toBeTruthy()
+  return live
 }
 
 // The shape every one of the 42 adopting files used BEFORE this row: a cached token,
@@ -97,8 +108,8 @@ test.afterAll(async () => {
 // ---------------------------------------------------------------------------
 // §1 — THE DEFECT, REPRODUCED ON DEMAND
 
-test.describe('FUP-T27 §1 — the defect: a cached admin token dies when anything else logs in', () => {
-  test('a fixture POST that worked a moment ago 401s after a login from another context', async () => {
+test.describe('FUP-T27 §1 — the defect: a cached admin token dies when its session ends elsewhere', () => {
+  test('a fixture POST that worked a moment ago 401s after its session is ended from another context', async () => {
     // Non-vacuity, and it matters: the 401 below has to be about the ROTATION, not
     // about a token that was never any good.
     const before = await cachedAdmin('/api/friends', {
@@ -113,9 +124,9 @@ test.describe('FUP-T27 §1 — the defect: a cached admin token dies when anythi
     const after = await cachedAdmin('/api/friends', {
       method: 'post', data: { name: `FUP27 after ${uniq}` },
     })
-    expect(after.status(), 'the cached token is dead — ONE row, replaced').toBe(401)
+    expect(after.status(), 'the cached token is dead — its session was ended').toBe(401)
 
-    // And the row is not merely gone: somebody else owns it now.
+    // And admin access as such is fine: the other context's fresh token is live.
     const byLive = await ctx.get('/api/friends', { headers: { 'X-Admin-Token': live } })
     expect(byLive.status(), 'the rotation’s own token is the live one').toBe(200)
 
@@ -220,8 +231,8 @@ test.describe('FUP-T27 §4 — the retry must never reach a test whose subject i
     // That line is the non-vacuity gate of „a STALE token logs out nothing". Run the
     // SAME assertion through a retrying helper and watch it evaporate.
     const stale = await loginAdmin(ctx)
-    const live = await rotateFromElsewhere()
-    expect(live, 'the rotation really did replace the row').not.toBe(stale)
+    const live = await rotateFromElsewhere(stale)
+    expect(live, 'the rotation really did mint another token').not.toBe(stale)
 
     // The honest answer — what api-security asserts, and must keep asserting.
     const direct = await ctx.get('/api/friends', { headers: { 'X-Admin-Token': stale } })

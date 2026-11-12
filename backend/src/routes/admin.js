@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import db from '../db/schema.js';
+import db, { hashLoginToken } from '../db/schema.js';
 import crypto from 'crypto';
 import { requireAdmin, isValidAdminToken } from '../middleware/admin-auth.js';
 import { authLimiter } from '../middleware/rate-limit.js';
@@ -62,27 +62,36 @@ function verifyAdminPassword(password, storedHash) {
 
 // ⚠ THE ONE ADMIN SESSION MINT, AND IT IS DELIBERATELY A FUNCTION (10 §UC-GA-011).
 //
-// The spec says the Google login's mint is "byte-identical to the password login's
-// (`admin.js:80-89`)". Sharing the code is what makes that TRUE BY CONSTRUCTION rather
-// than true until somebody edits one of two copies: 32 random bytes as hex, a 7-day
-// expiry, one `INSERT OR REPLACE` into `settings('admin_token')`, and a bare
-// `{ token }` response at each call site.
+// The spec says the Google login's mint is "byte-identical to the password login's".
+// Sharing the code is what makes that TRUE BY CONSTRUCTION rather than true until
+// somebody edits one of two copies: 32 random bytes as hex, one `admin_sessions` row,
+// and a bare `{ token }` response at each call site.
 //
-// ⚠ THERE IS EXACTLY ONE ADMIN TOKEN APP-WIDE — the `INSERT OR REPLACE` on a single
-// settings row is what makes that so. A Google login therefore invalidates a token
-// minted earlier by a password login, and vice versa, exactly as a second password
-// login already did. KNOWN BEHAVIOUR, NOT A BUG (§UC-GA-011 restates it because the
-// e2e harness trips on it); `google-auth.spec.js` asserts BOTH directions rather than
-// working around them.
-const ADMIN_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+// ⚠ ONE SESSION PER DEVICE (PO 2026-11-12) — ~~exactly one admin token app-wide~~.
+// The old `INSERT OR REPLACE` on one `settings('admin_token')` row meant every login
+// logged every other device out (the prod log: the iPhone and the Mac alternating, 22
+// logins in 12 days). Now each login ADDS a row; only the SHA-256 of the token is
+// stored. A logout ends only its own row; an admin password change ends ALL of them.
+// 60 days (PO 2026-11-12), a FIXED expiry — not sliding: a stolen token dies on
+// schedule however much it is used.
+const ADMIN_SESSION_MS = 60 * 24 * 60 * 60 * 1000;
 
 function mintAdminToken() {
   const token = crypto.randomBytes(32).toString('hex');
-  const expiry = Date.now() + ADMIN_SESSION_MS;
-  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_token', ?)").run(
-    JSON.stringify({ token, expiry })
-  );
+  const now = Date.now();
+  db.transaction(() => {
+    // Housekeeping on the write path: expired rows open nothing, but nothing else
+    // would ever delete them.
+    db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').run(now);
+    db.prepare('INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)')
+      .run(hashLoginToken(token), now + ADMIN_SESSION_MS);
+  })();
   return token;
+}
+
+// Every admin session, every device — after an admin password change.
+function endAllAdminSessions() {
+  db.prepare('DELETE FROM admin_sessions').run();
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -429,37 +438,21 @@ router.post('/login', authLimiter, (req, res) => {
     db.prepare("UPDATE settings SET value = ? WHERE key = 'admin_password'").run(bcryptHash(password));
   }
 
-  // Generate a simple session token (32 random bytes, 7-day expiry, one settings
-  // row). ⚠ `mintAdminToken()` is shared with `POST /google-login` (10 §UC-GA-011),
+  // A new session for THIS device (32 random bytes, 60-day expiry, one
+  // `admin_sessions` row). ⚠ `mintAdminToken()` is shared with `POST /google-login` (10 §UC-GA-011),
   // which is what makes "the Google mint is byte-identical to the password mint" true
   // by construction instead of true until one of two copies is edited.
   res.json({ token: mintAdminToken() });
 });
 
 // Verify token
+// ⚠ Through `isValidAdminToken` — the SAME check `requireAdmin` makes — so „verify
+// says valid" and „the routes accept it" cannot drift (it used to re-parse the old
+// settings row by hand).
 router.post('/verify', (req, res) => {
-  const { token } = req.body;
-
-  if (!token) {
-    return res.status(401).json({ valid: false });
+  if (isValidAdminToken(req.body?.token)) {
+    return res.json({ valid: true });
   }
-
-  const setting = db.prepare("SELECT * FROM settings WHERE key = 'admin_token'").get();
-
-  if (!setting) {
-    return res.status(401).json({ valid: false });
-  }
-
-  try {
-    const { token: storedToken, expiry } = JSON.parse(setting.value);
-
-    if (token === storedToken && Date.now() < expiry) {
-      return res.json({ valid: true });
-    }
-  } catch (e) {
-    // Invalid token format
-  }
-
   res.status(401).json({ valid: false });
 });
 
@@ -473,8 +466,8 @@ router.post('/verify', (req, res) => {
 // effect, not the status code — and that IS pinned, in the two `FUP-T19` describes at
 // the bottom of `api-security.spec.js`.
 //
-// ⚠ WHAT WAS WRONG BEFORE. There is ONE `admin_token` row app-wide, and this handler
-// deleted it unconditionally: any anonymous caller could end the admin's session, and a
+// ⚠ WHAT WAS WRONG BEFORE. There was ONE `admin_token` row app-wide (one row PER
+// DEVICE since 2026-11-12, `admin_sessions`), and this handler deleted it unconditionally: any anonymous caller could end the admin's session, and a
 // loop of anonymous POSTs could keep the admin permanently logged out — indistinguish-
 // able from a bug. It leaks nothing and grants nothing; it is an unauthenticated DENIAL
 // of the admin surface. The fix is to delete only for the holder of the CURRENT token.
@@ -484,9 +477,9 @@ router.post('/verify', (req, res) => {
 // `AdminBakeryProducts.vue:193`) and NOT ONE of them has a try/catch, while `api.js`'s
 // `request()` THROWS on a non-ok response — a 401 would abort before
 // `localStorage.removeItem('adminToken')` and before the redirect, leaving an admin
-// holding a stale token stuck on a dead dashboard with no way out. Stale tokens are routine since module 10: `POST /google-login` mints
-// and ROTATES the same single row, so a second browser still holding the previous token
-// is exactly this case. An idempotent 200 (the GSO-T5 convergence idiom, as on the
+// holding a stale token stuck on a dead dashboard with no way out. Stale tokens ~~are routine since module 10: `POST /google-login` mints
+// and ROTATES the same single row~~ still happen — an expired session, or every device
+// after an admin password change — and a browser holding one is exactly this case. An idempotent 200 (the GSO-T5 convergence idiom, as on the
 // guest DELETE) closes the denial AND lets that client finish its own cleanup.
 //
 // ⚠ NO RATE LIMITER, AND THAT IS A DECISION — do not "fix" it in. `authLimiter` is a
@@ -502,9 +495,13 @@ router.post('/verify', (req, res) => {
 // Nothing is read from the body: `api.js` already attaches the header on every call, so
 // this is a frontend-free change, and a route that binds no body cannot be broken by an
 // unbindable body shape.
+//
+// ⚠ PO 2026-11-12: it ends ONLY the caller's own `admin_sessions` row — the other
+// devices stay logged in. A token that is not live deletes nothing (same 200).
 router.post('/logout', (req, res) => {
-  if (isValidAdminToken(req.headers['x-admin-token'])) {
-    db.prepare("DELETE FROM settings WHERE key = 'admin_token'").run();
+  const token = req.headers['x-admin-token'];
+  if (isValidAdminToken(token)) {
+    db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashLoginToken(token));
   }
   res.json({ success: true });
 });
@@ -816,8 +813,9 @@ router.post('/change-password', requireAdmin, (req, res) => {
   const hashedNew = bcryptHash(newPassword);
   db.prepare("UPDATE settings SET value = ? WHERE key = 'admin_password'").run(hashedNew);
 
-  // Invalidate token
-  db.prepare("DELETE FROM settings WHERE key = 'admin_token'").run();
+  // A new password ends EVERY device's session, this one's too (the client logs in
+  // again) — the point of changing a password that may have leaked.
+  endAllAdminSessions();
 
   res.json({ success: true, message: 'Heslo bolo zmenene' });
 });

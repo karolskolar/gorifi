@@ -579,3 +579,38 @@ time and ship nothing to the browser. Clearing them means the Tailwind 4 migrati
 PRE-EXISTING and unrelated to the bumps: `portal-shell.spec.js:522` (the `weeksUntil('2026-10-03')`
 time-bomb) and `admin-token-retry.spec.js:290` (`ledger-packeta-fee`, `live-stats`, `session-cookie`
 specs keep a private admin request helper — FUP-T27 §5 sweep, red on `main` too).
+
+## §admin-sessions — 2026-11-12: one admin session PER DEVICE, 60 days
+
+**Symptom (PO):** „every time I open /admin I get the login screen", despite a 7-day token.
+**Cause, measured in the prod nginx log:** 22 admin logins in 12 days, alternating iPhone
+Safari ↔ Mac Chrome. There was ONE `settings('admin_token')` row and `mintAdminToken()`
+`INSERT OR REPLACE`d it, so each device's login logged the other one out. Google was
+never the problem (GIS auto-select would not have helped on iOS Safari anyway).
+
+**Fix:**
+- `admin_sessions (token_hash PK, expires_at, created_at)` — created in `schema.js
+  migrateAdminSessions()`, which also carries the legacy row's token over (hashed, its own
+  expiry, no extension) and deletes the settings row, so the deploy logs nobody out.
+- Only `sha256(token)` is stored (`hashLoginToken`, the magic-link idiom): a copied DB
+  file opens nothing. The raw token still lives only in the browser's `localStorage`.
+- `mintAdminToken()` (password + Google login): purges expired rows, INSERTs one row,
+  **60-day FIXED expiry** (PO: „60 days ideally"; not sliding — a stolen token dies on
+  schedule however much it is used).
+- `isValidAdminToken()` (`middleware/admin-auth.js`) is the ONE reader; `POST /verify`
+  now calls it too (it used to re-parse the settings row by hand — two copies).
+  A non-string header (repeated `X-Admin-Token`) is refused before `createHash`.
+- Logout deletes only the caller's own row; admin `change-password` deletes ALL rows.
+
+**Test fallout (all updated):** `api-security` (stale token = its own session logged out;
+the destructive test also proves the OTHER device survives), `google-auth` §UC-GA-011
+(the „one token app-wide, both directions" test is now „coexist + logout ends only its
+own"; the mint test reads the hashed row and the 60-day expiry), `admin-token-retry`
+(`rotateFromElsewhere(token)` = that token's logout from the other context + a fresh
+login — §1–§4 keep their meaning), `helpers/admin.js` header, the e2e scrub
+(`DELETE FROM admin_sessions` + a verify line — ⚠ `make-test-db.sh` fails closed until
+PRODUCTION has the table). Many spec COMMENTS still describe „one admin_token row,
+every login rotates it" (`guest-rewards`, `guest-admin-view`, `guest-aggregation`,
+`friends-consolidation`, `guest-order-recovery`, `whatsapp-*`, `bcrypt-nonstring-shape`,
+`google-auth` GA-T10 headers): the adopt-the-browser's-token discipline they describe is
+now harmless rather than necessary — read them as history.
