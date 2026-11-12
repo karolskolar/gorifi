@@ -345,8 +345,11 @@ test.describe('DP-T6 · 16 §UC-DP-011 — the board rows', () => {
     await expect(guestRow.getByRole('button')).toHaveCount(0)
   })
 
-  // ── 3. Packeta address + phone ─────────────────────────────────────────────
-  test('a Packeta row prints the address and the phone', async ({ page }) => {
+  // ── 3. Packeta address + phone + e-mail ───────────────────────────────────
+  test('a Packeta row prints the address, the phone and the e-mail', async ({ page }) => {
+    // PO 2026-11-12: the e-mail sits beside the phone (Packeta needs both).
+    const email = `dp6.packeta.${uniq}@example.test`
+    expect((await admin(`/api/friends/${fx.p.id}`, { method: 'patch', data: { email } })).status(), 'friend e-mail').toBe(200)
     await loginAsAdminUI(page)
     await page.goto(`/admin/cycle/${fx.cycle.id}/distribution`)
 
@@ -354,6 +357,7 @@ test.describe('DP-T6 · 16 §UC-DP-011 — the board rows', () => {
     await expect(delivery).toContainText('Packeta Ruzinov, Bratislava')
     // Both are needed on the bag AND on the label (§UC-DP-011).
     await expect(delivery.getByTestId(`bag-phone-${fx.p.id}`)).toHaveText('0911 222 333')
+    await expect(delivery.getByTestId(`bag-email-${fx.p.id}`)).toHaveText(email)
   })
 
   // ── 8. the pickup change: patch in place, THEN re-fetch ────────────────────

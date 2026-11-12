@@ -331,3 +331,12 @@ What changed at that merge:
 ⚠ NOT DONE, recorded: the labels route predates module 20. It was not reviewed for guest
 Packeta parties (`packeta_address IS NOT NULL` sub-orders are their own party since GP-T6),
 so whether a Packeta guest gets an address label is unverified.
+
+## 2026-11-12 — the Packeta row shows the e-mail beside the phone (PO)
+
+A Packeta parcel needs the recipient's e-mail; the board showed only point + phone, so
+the admin could not find a guest's address (it was stored: `guest_orders.guest_email`).
+The Packeta GUEST party already carried `email: sub.guest_email`; the friend query now
+selects `f.email` too. `Distribution.vue` renders `bag-email-<tid>` after `bag-phone-<tid>`
+for `delivery.type === 'packeta'` only. Pinned in `distribution-rows` §3 (friend) and
+`guest-packeta` GP-T6 (guest).
