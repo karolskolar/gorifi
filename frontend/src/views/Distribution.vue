@@ -1684,12 +1684,16 @@ async function confirmHandover() {
                   style="overflow-wrap: anywhere"
                   @click="toggleRow(friend)"
                 >
-                  <!-- Packeta: the address AND the phone, because both are needed on
-                       the parcel and on the label (§UC-DP-011). -->
+                  <!-- Packeta: the address, the phone AND the e-mail, because all are
+                       needed on the parcel and on the label (§UC-DP-011; e-mail PO
+                       2026-11-12 — friend `friends.email`, guest `guest_email`). -->
                   <template v-if="friend.delivery?.type === 'packeta'">
                     📦 {{ friend.delivery.target_detail }}
                     <template v-if="friend.delivery.phone">
                       · <span class="font-mono" :data-testid="`bag-phone-${rowTid(friend)}`">{{ friend.delivery.phone }}</span>
+                    </template>
+                    <template v-if="friend.email">
+                      · <span :data-testid="`bag-email-${rowTid(friend)}`">{{ friend.email }}</span>
                     </template>
                   </template>
                   <template v-else-if="friend.delivery?.type === 'in_person' && friend.delivery.target_detail">

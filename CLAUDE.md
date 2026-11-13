@@ -78,8 +78,9 @@ append the full write-up to the matching learnings file and add at most one line
 - Admin routers are guarded server-side (`requireAdmin` in `index.js`). Every new admin route also goes into
   `ADMIN_ENDPOINTS` in `e2e/tests/api-security.spec.js`. Frontend token checks are UX only. Module 21's routes
   (`routes/notifications.js`, `routes/admin.js` `/whatsapp/*`) are WALKED FROM SOURCE there (WA-T12): one without its row reds.
+- Admin sessions are ONE ROW PER DEVICE in `admin_sessions` (SHA-256 of the token only, fixed 60-day expiry, PO 2026-11-12): `routes/admin.js mintAdminToken()` (password + Google) adds a row, logout deletes its own, an admin password change deletes all; `middleware/admin-auth.js isValidAdminToken()` is the one reader (`/verify` too). ~~`settings('admin_token')`~~ is migrated away at boot (learnings 04 §admin-sessions).
 - `POST /api/admin/logout` is PUBLIC and idempotent-200 by design (four `logout()` callers have no try/catch, so a
-  401 would strand a stale-token admin): it deletes the one `admin_token` row only for the CURRENT token, reads it
+  401 would strand a stale-token admin): it deletes ~~the one `admin_token` row~~ the caller's own `admin_sessions` row only for the CURRENT token, reads it
   via `isValidAdminToken`, binds no body, and must never join `ADMIN_ENDPOINTS` (FUP-T19).
 - A wholly unreadable `admin_google_subs` (parse throws / not an array) is parked byte-for-byte under
   `admin_google_subs_corrupt` before any overwrite — never clobber a parked copy, never park a merely filtered array.
@@ -462,7 +463,7 @@ append the full write-up to the matching learnings file and add at most one line
   (`AdminInvitations.vue` / `InviteRegister.vue` legitimately label the real `username`.)
   Same rule server-side: `'Meno a priezvisko je povinné'` is ONE string with THREE homes in `routes/friends.js`
   (`POST /`, admin `PATCH /:id`, friend `PATCH /:id/profile`) — grep the string, re-word every hit or none (FUP-T21).
-- ⚠ ONE global `admin_token` row: EVERY `POST /api/admin/login` replaces it, so a login that
+- ⚠ ~~ONE global `admin_token` row~~ **SUPERSEDED 2026-11-12 (one session per device) — the cascade below can no longer be triggered by a login elsewhere; kept for the loaded-box measurements:** EVERY `POST /api/admin/login` replaced it, so a login that
   lands after its test timed out still rotates it and every CACHED token minted earlier 401s.
   Files mitigate by convention („re-log-in before each fixture block") and the convention has
   gaps — a red full suite with admin 401s on `POST /api/friends`/`/api/cycles` is this, not
@@ -597,8 +598,8 @@ Full recipe and env in `e2e/README.md`. Checklist:
 - The admin request path has ONE home: `e2e/helpers/admin.js` `makeAdmin({ctx,token,adopt,timeout})`, which
   re-authenticates **exactly once** on a 401 and publishes the fresh token back into the file's own
   `adminToken` (42 spec files adopt it; a private `async function admin(path…)` copy is swept out by
-  `admin-token-retry.spec.js` §5). There is ONE `admin_token` row and every login REPLACES it, so a late login
-  kills every cached token — the cascade's FIRST failure is a 10 s timeout on the admin login redirect, the
+  `admin-token-retry.spec.js` §5). ~~There is ONE `admin_token` row and every login REPLACES it, so a late login
+  kills every cached token~~ (per-device since 2026-11-12; a token still dies on its own logout/expiry/password change) — the cascade's FIRST failure is a 10 s timeout on the admin login redirect, the
   401s are downstream (FUP-T27). ⚠ `api-security.spec.js` tests staleness ON PURPOSE and must NEVER adopt it —
   pinned in source AND demonstrated live (§4 shows the retry answering 200 where that test needs 401).
   ⚠ **The remaining gap, with ONE definition and its MEASURED number** (the first write-up said „31 files",

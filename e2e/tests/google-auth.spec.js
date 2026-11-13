@@ -45,6 +45,7 @@ import { test, expect, request as playwrightRequest } from '@playwright/test'
 // tied to its copy could not survive the screen. Same claim, one home.
 import { expectLanding, logout, openProfile, expectChromeName } from '../helpers/portal.js'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import { ADMIN_PASSWORD, FRIENDS_PASSWORD } from '../fixtures.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -391,12 +392,23 @@ function makeApi(ctx, adminToken, dbPath) {
     adminVerify(token) {
       return ctx.post('/api/admin/verify', { data: { token } })
     },
+    adminLogout(token) {
+      return ctx.post('/api/admin/logout', { headers: { 'X-Admin-Token': token } })
+    },
     /** Any admin route, with an explicitly chosen token — the interchangeability tests. */
     adminProbe(token) {
       return ctx.get('/api/friends', { headers: { 'X-Admin-Token': token } })
     },
     setting(key) {
       return withDb((db) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key))
+    },
+    /** The `admin_sessions` row of one token (PO 2026-11-12: one row per device, SHA-256 only). */
+    adminSession(token) {
+      const hash = createHash('sha256').update(token).digest('hex')
+      return withDb((db) => db.prepare('SELECT token_hash, expires_at FROM admin_sessions WHERE token_hash = ?').get(hash))
+    },
+    adminSessionCount() {
+      return withDb((db) => db.prepare('SELECT COUNT(*) AS c FROM admin_sessions').get().c)
     },
     writeSetting(key, value) {
       withDb((db) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value))
@@ -4587,18 +4599,21 @@ test.describe('§UC-GA-011 — POST /api/admin/google-login', () => {
       expect(res.status()).toBe(200)
       const body = await res.json()
 
-      // ⚠ THE MINT IS BYTE-IDENTICAL TO `admin.js:80-89`: exactly `{ token }`, 32
-      // random bytes as hex, a 7-day expiry, one settings row. Anything additive here
-      // would be a second admin session shape.
+      // ⚠ THE MINT IS THE PASSWORD LOGIN'S (`mintAdminToken()`): exactly `{ token }`, 32
+      // random bytes as hex, a 60-day expiry, one `admin_sessions` row holding only the
+      // token's SHA-256 (PO 2026-11-12). Anything additive here would be a second admin
+      // session shape.
       expect(Object.keys(body)).toEqual(['token'])
       expect(body.token).toMatch(/^[0-9a-f]{64}$/)
       expect(await res.text(), 'and it never names a sub').not.toMatch(SUB_KEY_RE)
 
-      const stored = JSON.parse(api.setting('admin_token').value)
-      expect(stored.token).toBe(body.token)
-      const sevenDays = 7 * 24 * 60 * 60 * 1000
-      expect(stored.expiry).toBeGreaterThanOrEqual(before + sevenDays - 5000)
-      expect(stored.expiry).toBeLessThanOrEqual(Date.now() + sevenDays + 5000)
+      const stored = api.adminSession(body.token)
+      expect(stored, 'one admin_sessions row, keyed by the hash').toBeTruthy()
+      expect(stored.token_hash, 'the raw token is never stored').not.toBe(body.token)
+      const sixtyDays = 60 * 24 * 60 * 60 * 1000
+      expect(stored.expires_at).toBeGreaterThanOrEqual(before + sixtyDays - 5000)
+      expect(stored.expires_at).toBeLessThanOrEqual(Date.now() + sixtyDays + 5000)
+      expect(api.setting('admin_token'), 'the legacy single-row store is gone').toBeUndefined()
 
       const verify = await api.adminVerify(body.token)
       expect(verify.status()).toBe(200)
@@ -4611,7 +4626,10 @@ test.describe('§UC-GA-011 — POST /api/admin/google-login', () => {
     })
   })
 
-  test('⚠ ONE ADMIN TOKEN APP-WIDE — a Google login invalidates the password token AND a password login invalidates the Google one', async () => {
+  // ~~⚠ ONE ADMIN TOKEN APP-WIDE — each login invalidated the other~~ → PO 2026-11-12:
+  // one session PER DEVICE. A Google login and a password login coexist; a logout ends
+  // only its own session; an admin password change ends all of them.
+  test('ONE SESSION PER DEVICE — a Google login and a password login coexist; logout ends only its own', async () => {
     test.skip(!CAN_SPAWN_BACKEND, NEEDS_SOURCE)
     await withGoogleBackend({}, async ({ api }) => {
       const sub = tag('ga11-rot')
@@ -4621,16 +4639,23 @@ test.describe('§UC-GA-011 — POST /api/admin/google-login', () => {
       expect((await api.adminProbe(passwordToken)).status()).toBe(200)
 
       const googleToken = (await (await api.adminGoogleLogin({ id_token: `TEST:${sub}:rot@example.test` })).json()).token
-      expect((await api.adminProbe(passwordToken)).status(), 'the Google login rotated it').toBe(401)
+      expect(googleToken).not.toBe(passwordToken)
+      expect((await api.adminProbe(passwordToken)).status(), 'the Google login no longer ends the password session').toBe(200)
       expect((await api.adminProbe(googleToken)).status()).toBe(200)
 
-      // …and the other direction, which is the pre-existing behaviour a second
-      // password login already had. Known behaviour, not a bug — asserted rather than
-      // worked around, because every e2e in this file depends on knowing it.
+      // …and the other direction: a second password login leaves the Google one alone.
       api.adoptAdminToken(googleToken)
       const secondPassword = await api.reloginAdmin()
-      expect((await api.adminProbe(googleToken)).status(), 'the password login rotated it back').toBe(401)
+      expect((await api.adminProbe(googleToken)).status(), 'a password login leaves the Google session alone').toBe(200)
       expect((await api.adminProbe(secondPassword)).status()).toBe(200)
+      expect((await api.adminProbe(passwordToken)).status(), 'nor the first one').toBe(200)
+
+      // A logout ends exactly the caller's own session.
+      expect((await api.adminLogout(googleToken)).status()).toBe(200)
+      expect((await api.adminProbe(googleToken)).status(), 'the logged-out device is out').toBe(401)
+      expect((await api.adminProbe(secondPassword)).status(), 'the other devices stay in').toBe(200)
+      expect((await api.adminProbe(passwordToken)).status()).toBe(200)
+      api.adoptAdminToken(secondPassword)
     })
   })
 
@@ -4638,7 +4663,8 @@ test.describe('§UC-GA-011 — POST /api/admin/google-login', () => {
     test.skip(!CAN_SPAWN_BACKEND, NEEDS_SOURCE)
     await withGoogleBackend({}, async ({ api }) => {
       expect((await api.allowlistAdd({ id_token: `TEST:${tag('ga11-in')}:in@example.test` })).status()).toBe(200)
-      const tokenBefore = api.setting('admin_token').value
+      const sessionsBefore = api.adminSessionCount()
+      expect(sessionsBefore, 'non-vacuity: the harness login has a session').toBeGreaterThan(0)
 
       const res = await api.adminGoogleLogin({ id_token: `TEST:${tag('ga11-out')}:out@example.test` })
       expect(res.status()).toBe(401)
@@ -4647,7 +4673,8 @@ test.describe('§UC-GA-011 — POST /api/admin/google-login', () => {
       expect(body.token, 'no token on a refusal').toBeUndefined()
       // ⚠ The refusal names no allowlisted address — the 401 must not be a directory.
       expect(await res.text()).not.toContain('in@example.test')
-      expect(api.setting('admin_token').value, 'and the live session is untouched').toBe(tokenBefore)
+      expect(api.adminSessionCount(), 'and no session was minted').toBe(sessionsBefore)
+      expect((await api.adminProbe(api.adminToken())).status(), 'and the live session is untouched').toBe(200)
     })
   })
 

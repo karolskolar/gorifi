@@ -1,5 +1,6 @@
 import { test, expect, request as playwrightRequest } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -476,14 +477,15 @@ test.describe('API security — CORS lockdown', () => {
 // try/catch, and `api.js`'s `request()` throws on a non-ok response — a 401 would
 // abort before `localStorage.removeItem('adminToken')` and before the redirect,
 // leaving an admin holding a stale token stuck on a dead dashboard with no way to
-// log out. A stale token is routine since module 10: `POST /api/admin/google-login`
-// rotates THE ONE app-wide token, so a second browser holding the previous one is
-// exactly this case. An idempotent 200 (the GSO-T5 convergence idiom) closes the
+// log out. A stale token still happens — ~~a login rotating THE ONE app-wide token~~
+// (one session PER DEVICE since 2026-11-12) an expired session, a device logged out
+// elsewhere, every device after an admin password change. An idempotent 200 (the GSO-T5 convergence idiom) closes the
 // unauthenticated denial AND lets the stale client finish its own cleanup.
 //
 // ⚠ THE DESTRUCTIVE HALF RUNS ON A THROWAWAY BACKEND, and that is structural, not a
-// preference: there is ONE `admin_token` row app-wide, so a successful logout on the
-// shared gate would invalidate the token every other spec file captured — the IA trap
+// preference: ~~there is ONE `admin_token` row app-wide~~ (per-device since 2026-11-12,
+// but still) a successful logout on the shared gate would invalidate a token another
+// spec file captured — the IA trap
 // GA-T10 documents. On a throwaway backend the deletion dies with the process, so this
 // file can never leave the gate's admin session destroyed. The two NON-destructive
 // cases (anonymous, stale) are safe anywhere and therefore run against whatever
@@ -511,16 +513,20 @@ test.describe('API security — POST /api/admin/logout is public but not destruc
     expect(after.status(), 'an anonymous POST must not end the admin session').toBe(200)
   })
 
-  test('a STALE token (rotated out by a later login) logs out nothing — the live session survives', async ({ request }) => {
+  test('a STALE token (its own session already ended) logs out nothing — the live session survives', async ({ request }) => {
     const first = await request.post('/api/admin/login', { data: { password: ADMIN_PASSWORD } })
     expect(first.status()).toBe(200)
     const stale = (await first.json()).token
 
-    // The rotation module 10 made routine: a second mint replaces the one row.
+    // One session PER DEVICE (2026-11-12): a second login no longer kills the first,
+    // so the stale token is made by ending its OWN session. Only this test's session.
     const second = await request.post('/api/admin/login', { data: { password: ADMIN_PASSWORD } })
     expect(second.status()).toBe(200)
     const live = (await second.json()).token
-    expect(live, 'the second login really did rotate the token').not.toBe(stale)
+    expect(live, 'a distinct second session').not.toBe(stale)
+    expect((await request.get('/api/friends', { headers: { 'X-Admin-Token': stale } })).status(),
+      'a second login leaves the first device logged in').toBe(200)
+    expect((await request.post('/api/admin/logout', { headers: { 'X-Admin-Token': stale } })).status()).toBe(200)
     expect((await request.get('/api/friends', { headers: { 'X-Admin-Token': stale } })).status(),
       'non-vacuity: the stale token is genuinely dead').toBe(401)
 
@@ -547,18 +553,24 @@ test.describe('API security — logout WITH the current token really logs out (F
     try {
       backend = await startBackend({})
       ctx = await playwrightRequest.newContext({ baseURL: backend.baseUrl })
+      // The token's OWN `admin_sessions` row (one per device, SHA-256 only — 2026-11-12).
+      let token
       const readToken = () => {
         const db = new DatabaseSync(backend.dbPath)
         try {
-          return db.prepare("SELECT value FROM settings WHERE key = 'admin_token'").get()
+          return db.prepare('SELECT expires_at FROM admin_sessions WHERE token_hash = ?')
+            .get(createHash('sha256').update(token).digest('hex'))
         } finally {
           db.close()
         }
       }
+      const otherDevice = await ctx.post('/api/admin/login', { data: { password: ADMIN_PASSWORD } })
+      expect(otherDevice.status(), 'harness admin login (did seed.mjs run?)').toBe(200)
+      const otherToken = (await otherDevice.json()).token
 
       const login = await ctx.post('/api/admin/login', { data: { password: ADMIN_PASSWORD } })
       expect(login.status(), 'harness admin login (did seed.mjs run?)').toBe(200)
-      const token = (await login.json()).token
+      token = (await login.json()).token
       expect(readToken(), 'the session row exists before we touch it').toBeTruthy()
 
       // Non-vacuity for the two no-op cases above, read off the row itself rather
@@ -575,6 +587,8 @@ test.describe('API security — logout WITH the current token really logs out (F
       expect(readToken(), 'the session row is gone').toBeUndefined()
       expect((await ctx.get('/api/friends', { headers: { 'X-Admin-Token': token } })).status(),
         'and the token it destroyed no longer opens anything').toBe(401)
+      expect((await ctx.get('/api/friends', { headers: { 'X-Admin-Token': otherToken } })).status(),
+        'while the OTHER device stays logged in (one session per device, 2026-11-12)').toBe(200)
 
       // Idempotence (GSO-T5): logging out twice is not an error, and the client that
       // already lost its session still gets a clean answer.

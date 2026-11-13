@@ -113,6 +113,9 @@ UPDATE notifications SET email = NULL;
 --   login_tokens.token       — magic-link login
 --   onboarding_links.token   — onboarding
 --   friend_sessions          — live Bearer sessions
+--   admin_sessions           — live admin sessions (token SHA-256s, one per device,
+--                              2026-11-12). ⚠ Fails closed until PRODUCTION has the
+--                              table (the backend boot creates it).
 --   friends.password_hash    — a real person's login
 --   friends/invitations.google_sub + google_email — a real person's Google identity
 -- Regenerated, not blanked, where a NOT NULL / UNIQUE constraint or a route's shape
@@ -155,6 +158,7 @@ UPDATE guest_order_links  SET token       = 'LNK' || substr('00000000000' || id,
 UPDATE guest_orders       SET order_token = 'ORD' || substr('00000000000' || id, -11);
 
 DELETE FROM friend_sessions;
+DELETE FROM admin_sessions;
 DELETE FROM login_tokens;
 DELETE FROM onboarding_links;
 

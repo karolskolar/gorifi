@@ -3149,6 +3149,9 @@ test.describe('GP-T6 · 20 §UC-GP-010 — Distribution.vue renders the Packeta 
     await expect(row.getByTestId(`bag-delivery-${tid}`)).toContainText(`📦 ${POINT}`)
     await expect(row.getByTestId(`bag-phone-${tid}`)).toHaveText(s.B.guest_phone)
     await expect(row.getByTestId(`bag-phone-${tid}`)).toHaveClass(/font-mono/)
+    // PO 2026-11-12: the guest's own e-mail beside the phone (Packeta needs it).
+    expect(s.B.guest_email, 'fixture carries an e-mail').toMatch(/@/)
+    await expect(row.getByTestId(`bag-email-${tid}`)).toHaveText(s.B.guest_email)
     await expect(row.getByTestId(`bag-amount-${tid}`)).toHaveText('38.40 EUR')
     await expect(row.getByTestId(`bag-amount-breakdown-${tid}`)).toHaveText('(34.90 EUR + 3.50 EUR doručenie)')
     await expect(row.getByTestId(`bag-pay-${tid}`)).toContainText('Nezapl.')

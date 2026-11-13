@@ -808,6 +808,9 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
   // Include packed status and balance
   const friendsWithOrders = db.prepare(`
     SELECT f.id, f.name, f.phone, o.id as order_id, o.status, o.paid, o.total, o.packed, o.packed_at,
+           -- The Packeta row shows the e-mail beside the phone (PO 2026-11-12): a Packeta
+           -- parcel needs both. A Packeta GUEST party carries its own guest_email.
+           f.email,
            o.handed_over_at,
            o.pickup_location_id, o.pickup_location_note, pl.name as pickup_location_name,
            o.delivery_fee, o.packeta_address,

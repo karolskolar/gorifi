@@ -109,6 +109,8 @@ UNION ALL
 UNION ALL
   SELECT 'friend_sessions',            COUNT(*) FROM friend_sessions
 UNION ALL
+  SELECT 'admin_sessions',             COUNT(*) FROM admin_sessions
+UNION ALL
   SELECT 'login_tokens',               COUNT(*) FROM login_tokens
 UNION ALL
   SELECT 'onboarding_links',           COUNT(*) FROM onboarding_links
