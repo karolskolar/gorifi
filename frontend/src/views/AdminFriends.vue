@@ -286,7 +286,7 @@ async function logout() {
   <div class="min-h-screen bg-background">
     <!-- Header -->
     <header class="bg-primary text-primary-foreground shadow">
-      <div class="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
+      <div class="max-w-screen-2xl mx-auto px-4 py-4 flex justify-between items-center">
         <div class="flex items-center gap-4">
           <Button variant="ghost" size="icon" @click="goToDashboard" class="text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -302,7 +302,7 @@ async function logout() {
     </header>
 
     <!-- Main content -->
-    <main class="max-w-7xl mx-auto px-4 py-8">
+    <main class="max-w-screen-2xl mx-auto px-4 py-8">
       <div class="flex justify-between items-center mb-6">
         <h2 class="text-2xl font-bold text-foreground">Správa priateľov ({{ friends.length }})</h2>
         <Button @click="openModal()">
@@ -329,8 +329,12 @@ async function logout() {
         </Button>
       </div>
 
+      <!-- Eleven columns: the page is wider than the admin default (max-w-7xl) and the
+           cells are compact, so the table fits a desktop screen without a horizontal
+           scroll; long names/notes/e-mails/usernames wrap (overflow-wrap:anywhere) instead
+           of widening it. -->
       <Card v-else>
-        <Table>
+        <Table class="[&_th]:px-3 [&_td]:px-3 [&_td]:py-3">
           <TableHeader>
             <TableRow>
               <TableHead>ID</TableHead>
@@ -357,7 +361,7 @@ async function logout() {
                    INTERPOLATION, never on the cell around it — a cell that holds only data
                    today is the next place app copy lands, and a marker on it would take
                    that copy out of the sweep silently. -->
-              <TableCell class="font-medium">
+              <TableCell class="font-medium [overflow-wrap:anywhere]">
                 <span data-user-copy>{{ friend.name }}</span>
                 <Badge
                   v-if="friend.onboarding_source"
@@ -368,11 +372,11 @@ async function logout() {
                   {{ friend.onboarding_source }}
                 </Badge>
               </TableCell>
-              <TableCell class="text-muted-foreground"><span data-user-copy>{{ friend.display_name || '-' }}</span></TableCell>
+              <TableCell class="text-muted-foreground [overflow-wrap:anywhere]"><span data-user-copy>{{ friend.display_name || '-' }}</span></TableCell>
               <!-- Kontakt (11 §UC-FC-002): a missing email blocks module 09's
                    magic-link recovery — the amber badge is the admin's visibility. -->
               <TableCell data-testid="contact-cell">
-                <div class="flex flex-col items-start gap-1">
+                <div class="flex flex-col items-start gap-1 [overflow-wrap:anywhere]">
                   <span v-if="friend.email" class="text-sm" data-user-copy>{{ friend.email }}</span>
                   <Badge
                     v-else
@@ -388,7 +392,7 @@ async function logout() {
                 <BalanceBadge :balance="friend.balance || 0" />
               </TableCell>
               <TableCell class="text-center">
-                <div class="flex items-center justify-center gap-4">
+                <div class="flex items-center justify-center gap-2">
                   <Switch
                     :checked="!!friend.active"
                     @update:checked="toggleActive(friend)"
@@ -405,7 +409,7 @@ async function logout() {
               <TableCell class="text-center" data-testid="login-cell">
                 <div class="flex flex-col items-center gap-1">
                   <template v-if="credentialState(friend) === 'full'">
-                    <Badge variant="outline" class="border-green-500 text-green-700 text-xs" data-user-copy>
+                    <Badge variant="outline" class="border-green-500 text-green-700 text-xs [overflow-wrap:anywhere]" data-user-copy>
                       {{ friend.username }}
                     </Badge>
                     <span v-if="friend.must_change_password" class="text-xs text-amber-600">dočasné heslo</span>
@@ -428,7 +432,7 @@ async function logout() {
                 <Badge
                   v-if="friend.googleLinked"
                   variant="outline"
-                  class="border-green-500 text-green-700 text-xs"
+                  class="border-green-500 text-green-700 text-xs [overflow-wrap:anywhere]"
                   :data-user-copy="friend.google_email ? '' : null"
                 >
                   {{ friend.google_email || 'Prepojené' }}
