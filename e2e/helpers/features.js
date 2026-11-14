@@ -33,3 +33,6 @@ export const PROFILE_AUTO_OPEN_PARKED = 'profile modal auto-open parked (fronten
 
 /** Module 22's „Nové" badge on the drawer's „Top 5 káv" row (on until the PO retires it). */
 export const TOP_COFFEES_NEW_BADGE = flag('TOP_COFFEES_NEW_BADGE', true)
+
+/** Module 23's „Nové" badge on the drawer's „Moje objednávky" row (on until the PO retires it). */
+export const MY_STATS_NEW_BADGE = flag('MY_STATS_NEW_BADGE', true)

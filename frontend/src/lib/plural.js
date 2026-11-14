@@ -217,3 +217,30 @@ export function ordersLabel(count) {
   if (n >= 2 && n <= 4) return `${n} objednávky`
   return `${n} objednávok`
 }
+
+// ── Module 23: „Moja káva v číslach" ─────────────────────────────────────────────
+//
+// 1 káva / 2-4 kávy / 5+ káv — „ešte 3 kávy s rovnakým množstvom".
+export function coffeesLabel(count) {
+  const n = Number(count) || 0
+  if (n === 1) return '1 káva'
+  if (n >= 2 && n <= 4) return `${n} kávy`
+  return `${n} káv`
+}
+
+// rôzna káva / rôzne kávy / rôznych káv — the WORDS ONLY: the tile prints the number
+// on its own line in the display face, so the count is not part of the string.
+export function distinctCoffeesWord(count) {
+  const n = Number(count) || 0
+  if (n === 1) return 'rôzna káva'
+  if (n >= 2 && n <= 4) return 'rôzne kávy'
+  return 'rôznych káv'
+}
+
+// v 1 objednávke / v 2+ objednávkach — the LOCATIVE, „7 × 250 g · v 3 objednávkach".
+// Slovak has one plural locative, so there is no 2-4 branch to get wrong.
+export function ordersLocativeLabel(count) {
+  const n = Number(count) || 0
+  if (n === 1) return 'v 1 objednávke'
+  return `v ${n} objednávkach`
+}

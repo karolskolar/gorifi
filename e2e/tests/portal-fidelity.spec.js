@@ -699,11 +699,13 @@ test.describe('320 px — zero horizontal document overflow with hostile free te
     await expect(caption).toHaveCSS('overflow-wrap', 'anywhere')
     await noOverflow(page, 'closed landing')
 
-    // The cycle name's OTHER render: the drawer's „Moje objednávky" sub-line
-    // („… · naposledy {name}"), on the modal layer — so measured as a layer.
+    // ~~The cycle name's OTHER render: the drawer's „Moje objednávky" sub-line
+    // („… · naposledy {name}")~~ — SUPERSEDED by module 23 (23 §UC-MS-001 item 2): that
+    // sub-line is a fixed string now and the drawer prints no round name, so the one
+    // hostile text left on this layer is the friend's own name. Still measured as a layer.
     await page.locator('.appbar [aria-label="Menu"]').click()
     const menu = page.getByRole('dialog', { name: 'Menu' })
-    await expect(menu.locator('[data-menu-item="history"]'), 'non-vacuity: the round name is in the sub-line').toContainText(LONG_TOKEN)
+    await expect(menu.locator('[data-menu-item="history"] .sub')).toHaveText('História, moje kávy, káva v čase')
     await expect(page.getByTestId('drawer-friend-name'), 'non-vacuity: the hostile friend name').toContainText(LONG_TOKEN)
     await noLayerOverflow(page, 'drawer', { scrim: '.p2-drawer-scrim', box: '.p2-drawer' })
   })

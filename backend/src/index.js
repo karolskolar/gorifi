@@ -38,6 +38,7 @@ import coffeeProductsRouter from './routes/coffee-products.js';
 import imagesRouter from './routes/images.js';
 import notificationsRouter from './routes/notifications.js';
 import topCoffeesRouter from './routes/top-coffees.js';
+import myStatsRouter from './routes/my-stats.js';
 import { sweepInterruptedEmailRows } from './helpers/outbox.js';
 import { isDbBusy, sendDbBusy } from './helpers/db-busy.js';
 
@@ -116,6 +117,10 @@ app.use('/api/images', imagesRouter);
 // itself with `validateFriendAuth` (an admin token alone is not a friend → 401), so it is
 // neither `requireAdmin`-wrapped nor in ADMIN_ENDPOINTS.
 app.use('/api/top-coffees', topCoffeesRouter);
+// Module 23: „Moja káva v číslach" — a friend's OWN statistics. BARE like the row above:
+// the route gates itself with `requireFriendOwner` (401 anonymous / admin-only, 403 for
+// another friend's id), so it is neither `requireAdmin`-wrapped nor in ADMIN_ENDPOINTS.
+app.use('/api/my-stats', myStatsRouter);
 
 // Fully-admin routers: every route is privileged, so gate the whole mount.
 app.use('/api/bakery-products', requireAdmin, bakeryProductsRouter);

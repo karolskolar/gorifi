@@ -142,6 +142,20 @@ function provesOffer(line) {
   return typeof line.quantity === 'number' && Number.isFinite(line.quantity) && line.quantity > 0;
 }
 
+/**
+ * A catalogue row → its ranking ENTRY: the merged one for a Caramelo roast (D7), its own
+ * for every other coffee (D8), or `null` when the row is missing or of an unranked
+ * purpose (Brew Bags, …). Exported because module 23's `helpers/my-stats.js` groups a
+ * friend's OWN lines by the very same entry — one home of the merge, never a second copy.
+ */
+export function coffeeEntry(row) {
+  const typeKey = row ? typeKeyOfPurpose(row.purpose) : null;
+  if (!typeKey) return null;
+  return isCarameloRoast(row.name, typeKey)
+    ? { key: `caramelo:${typeKey}`, typeKey, name: CARAMELO_NAME, note: CARAMELO_NOTE }
+    : { key: `id:${row.id}`, typeKey, name: String(row.name ?? ''), note: null };
+}
+
 const roundShare = (share) => Math.round(share * 10) / 10;
 
 /**
@@ -163,14 +177,7 @@ export function rankTopCoffees({ cycles = [], catalog = [], offered = [], sales 
   function entryOf(coffeeId) {
     if (coffeeId == null) return null;
     if (entryCache.has(coffeeId)) return entryCache.get(coffeeId);
-    const row = catalogById.get(coffeeId);
-    const typeKey = row ? typeKeyOfPurpose(row.purpose) : null;
-    let entry = null;
-    if (typeKey) {
-      entry = isCarameloRoast(row.name, typeKey)
-        ? { key: `caramelo:${typeKey}`, typeKey, name: CARAMELO_NAME, note: CARAMELO_NOTE }
-        : { key: `id:${row.id}`, typeKey, name: String(row.name ?? ''), note: null };
-    }
+    const entry = coffeeEntry(catalogById.get(coffeeId));
     entryCache.set(coffeeId, entry);
     return entry;
   }

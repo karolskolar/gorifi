@@ -5,6 +5,12 @@ Per-task lessons for `docs/specification/22-top-coffees.md`. Read this before to
 `frontend/src/components/PortalTopCoffees.vue`, the `/top-kav` route or the drawer's
 „Top 5 káv" row.
 
+> **Module 23 (2026-11-14):** the route's four input SELECTs moved to
+> `backend/src/helpers/top-coffees-data.js loadTopCoffeeInputs()` — `routes/top-coffees.js`
+> and `routes/my-stats.js` both call it — and `coffeeEntry()` is exported for the friend's
+> own coffee list. Where a section below says the ROUTE selects, read „the loader". The
+> rules did not move: they are still the pure helper's. See learnings 17 §3.
+
 ---
 
 ## TC-T1 / TC-T2 / TC-T3 / TC-T5 — the metric, the route, the view (2026-11-14)

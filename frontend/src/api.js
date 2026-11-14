@@ -512,6 +512,10 @@ export const api = {
   // read (Bearer token auto-included); shares and round counts only, no volumes (D11).
   getTopCoffees: () => request('/top-coffees'),
 
+  // Module 23: „Moja káva v číslach" — the signed-in friend's OWN statistics (kg, packs,
+  // money, coffees, the per-order series). Friend read, owner-only on the server.
+  getMyStats: (friendId) => request(`/my-stats/${friendId}`),
+
   // Transactions
   getTransactions: (friendId) => request(`/transactions/friend/${friendId}`),
   addPayment: (friend_id, order_id, amount, note, date) => request('/transactions/payment', {
