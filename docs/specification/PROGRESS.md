@@ -493,8 +493,28 @@ a stronger model (money paths, state machines, dense pin surfaces); untagged row
 - [x] TC-T7  PO 2026-11-14 (third staging look — „to tlačidlo … iba pridá viacej káv … veľkosť toho elementu sa nebude meniť"): ONE row shape in both states (rank · name · „v ponuke X z N" · share — bar, full sentence, D7 note and „Delené N. miesto" no longer rendered; `note`/`tied` stay in the API), button „Zobraziť všetky kávy" ↔ „Zobraziť menej" and `v-if` on `items.length > top`, „Celý rebríček · N" only when rows were added, the „Ako sa to počíta" card decoupled (`howOpen`: opened by its link, auto-shown only where there is no ranking; it leads with the meaning sentence), `plural.js ordersGenitiveLabel` deleted; `top-coffees.spec.js` §3b/§3d/§3e rewritten (first-`top`-rows `outerHTML`+height snapshot before/after on both viewports; mutation: taller expanded row ⇒ 2 red) — **46 passed / 0 failed**, the one file, fresh gate DB — `22 §D7, §D9, §UC-TC-002 items 2/2a/4, §UC-TC-003` · learnings 16 §12–13 ⚠ PO-pending: the tie label and the Caramelo note are gone from the list (a tie = a repeated rank number)
 
 
+## 21. Moja káva v číslach (23) — a friend's own statistics, three tabs in „Moje objednávky" (added 2026-11-14)
+
+> Source: `23-my-stats.md` (PO 2026-11-14, decisions M1–M8; design canvas Version 16). Read-only: one
+> friend-own GET, one pure helper, one view component, one display lib — no schema change, no migration,
+> no write route, NO new friend route and NO new drawer row. Comparison with others is parked (M6).
+
+- [x] MS-T1  `backend/src/helpers/my-stats.js` — PURE ONE home of a friend's own figures: `isStatsCycle` (module 22's D1 minus `_placeholder`), counted = `submitted`, ordered = ≥ 1 real line, PHYSICAL `lineGrams`, money = `orders.total` once per order with the Packeta fee apart (`packeta {count, fee_total, fee|null}`), `rounds_count` from the FIRST order, `streak {current, longest}`, `biggest` (tie ⇒ newer), coffees via module 22's exported `coffeeEntry()` (Caramelo merge), types/roasteries shares, `circle` = the ranking cut to `top` with `tasted` (D11 key set) + `helpers/top-coffees-data.js loadTopCoffeeInputs()` (module 22's four SELECTs extracted — ONE loader, two routes) + `my-stats.spec.js` §1 — `23 §Data rules`
+- [x] MS-T2  `backend/src/routes/my-stats.js` (`requireFriendOwner` FIRST, 404 `Priateľ nebol nájdený`, `no-store`, SELECTs by `friend_id` with no status/type predicate, no guest table) + bare mount `/api/my-stats` in `index.js` + `my-stats.spec.js` §2 (401 anon / admin-token-only / dead Bearer, 403 another friend, 404 unknown/unbindable id, closed 15-key payload, live: an order counts only once its coffee order is closed) + `api-security` `FRIEND_IDENTITY_ENDPOINTS` row — `23 §API` ⚠ NOT in `ADMIN_ENDPOINTS`
+- [x] MS-T3  `frontend/src/lib/my-stats.js` (250 g packs + „≈", 18 g cups, bar label/year off the NAME, `fmtShare`, `STATS_TABS` ↔ `?tab=`), `PortalMyStats.vue` (heading, tablist with roving tabindex, three panels, one `loadSeq` fetch per mount, the history list through its default slot), `FriendPortalSession.vue` wiring (`statsTab` off `route.query.tab`, `router.replace`), drawer row sub „História, moje kávy, káva v čase" + „Nové" `acc` badge behind `MY_STATS_NEW_BADGE`, `plural.js` (`coffeesLabel`, `distinctCoffeesWord`, `ordersLocativeLabel`) — `23 §UC-MS-001..005`
+- [x] MS-T4  UI e2e (`my-stats.spec.js` §3: drawer row, tabs + keyboard + deep link, every figure on mocked payloads, loading/error/empty, the real route on the real page, 320 px with a HOSTILE payload, 390 px, vocabulary) + the moved pins (`portal-menu` item 2 + `.badge` counts, `portal-history`, `portal-fidelity` drawer probe, `portal-vocabulary` views, `e2e/helpers/portal.js`, `e2e/helpers/features.js`) — `23 §Existing pins` ⚠ two real 320 px defects fixed (hero number, type chip — learnings 17 §7)
+- [x] MS-T5  `docs/specification/23-my-stats.md` + `docs/learnings/17-my-stats.md` + CLAUDE.md table row + two one-line rules + the loader claim rewritten in every copy (CLAUDE.md module-22 rule, 22 §API + §Homes, learnings 16 header) + 18 §UC-PI-004 item 2 struck → 23 §UC-MS-001 item 2 + these rows — `23 §Tasks`
+- [ ] MS-T6  PO look on staging (copy is PO-DRAFT; when to retire `MY_STATS_NEW_BADGE`) → merge `--no-ff` into main only after the PO confirms
+
+
 ## Log
 
+- 2026-11-14 · MS-T1..T5 · (this commit, branch `task/my-stats`) · no PR (project convention) · **Module 23 „Moja káva v číslach".**
+  A friend's own statistics as three tabs inside „Moje objednávky" (Objednávky / Moje kávy / V čase): pure
+  `helpers/my-stats.js`, friend-own `GET /api/my-stats/:friendId`, `PortalMyStats.vue`; module 22's input SELECTs
+  extracted to `helpers/top-coffees-data.js` (one loader, two routes); drawer row sub-line fixed (18 §UC-PI-004
+  item 2 superseded). Gate: 14 targeted files, one worker — **475 passed, 3 skipped** (GL-T6c PARKED), files
+  reconciled; full suite NOT run. Deployed to STAGING for the PO look (MS-T6); not merged.
 - 2026-10-24 · WA-T12 · (this commit) · no PR (project convention) · **Module-21 closeout.** UC-WA-014 sweep
   (obligation → test map in learnings 15 §WA-T12; items 2–4 no gap; item 5 partly — module 21 edited twelve
   module 02–20 specs, each listed with its sanctioning row), new `api-security` source walk binding every

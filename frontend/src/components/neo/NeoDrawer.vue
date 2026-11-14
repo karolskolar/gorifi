@@ -42,9 +42,11 @@ const props = defineProps({
   // The menu rows, in render order. Shape per row:
   //   { key, icon, label, sub?, subData?, badge?: { text, tone: 'danger'|'ok'|'acc' }, on?: bool }
   // `tone` is a theme `.badge` modifier: `danger`/`ok` are the balance row's MONEY tones;
-  // `acc` (module 22) is the accent „Nové" badge of the „Top 5 káv" row — not money.
-  // ⚠ `subData` is PERSON-TYPED text appended to `sub` after one space (today: the
-  // „Moje objednávky" row's last cycle name). It renders in its own `data-user-copy`
+  // `acc` (module 22) is the accent „Nové" badge of the „Top 5 káv" row — and, since
+  // module 23, of the „Moje objednávky" row — not money.
+  // ⚠ `subData` is PERSON-TYPED text appended to `sub` after one space (~~today: the
+  // „Moje objednávky" row's last cycle name~~ — no row passes one since module 23 made
+  // that sub-line a fixed string; the seam stays). It renders in its own `data-user-copy`
   // span (FUP-T22 / 18 §UC-PI-017) so the vocabulary sweep reads the app half only.
   // Anything a person typed goes in `subData`, never composed into `sub`.
   // The DATA lives in `FriendPortalSession.vue` (the session-boundary rule); the
@@ -134,7 +136,9 @@ function choose(key) {
               <span class="ic"><NeoIcon :name="item.icon" /></span>
               <!-- ⚠ `overflow-wrap: anywhere` (PI-T12): `min-width:0` lets this column
                    SHRINK, but it is not a wrapping rule (CLAUDE.md §Frontend), and the
-                   sub-line carries person-typed text — „… · naposledy {cycle name}".
+                   sub-line MAY carry person-typed text (`subData`) — ~~„… · naposledy
+                   {cycle name}"~~: that producer is gone (23 §UC-MS-001 item 2 made the
+                   history sub-line a fixed string), the slot and this rule stay.
                    A 120-char unbreakable name made the row list (its own
                    `overflow-y:auto` column, so `overflow-x` computes to `auto`) scroll
                    sideways: 1016px of content in a 271px drawer at 320px, measured by

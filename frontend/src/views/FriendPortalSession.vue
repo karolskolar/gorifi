@@ -59,7 +59,7 @@ import { loadGis } from '../lib/gis'
 // UC-DS-004 rule 4 keeps radix ADMIN-only — do not re-introduce one here.
 import { fmtEur, roundMoney, isInDebt } from '@/lib/money'
 import { VARIANT_GRAMS } from '@/lib/guest-cart'
-import { colleaguesLabel, ordersAccusativeLabel, weeksLabel } from '@/lib/plural'
+import { colleaguesLabel, weeksLabel } from '@/lib/plural'
 import { kgLabel } from '@/lib/kg'
 // 18 §UC-PI-002 — the SHORT date forms. A date standing alone (here: the drawer's
 // „Otvorené do …“ sub-line) comes from `lib/dates.js`; a date inside one of module
@@ -119,7 +119,9 @@ import { historyBadge } from '@/lib/history-badges'
 import PortalExplainer from '@/components/PortalExplainer.vue'
 // Module 22 (TC-T3): the „Top 5 káv" view — one self-contained component, like the explainer.
 import PortalTopCoffees from '@/components/PortalTopCoffees.vue'
-import { STANDING_GUEST_LINK, PROFILE_AUTO_OPEN, TOP_COFFEES_NEW_BADGE } from '@/lib/features'
+import PortalMyStats from '@/components/PortalMyStats.vue'
+import { queryOfTab, tabFromQuery } from '@/lib/my-stats'
+import { STANDING_GUEST_LINK, PROFILE_AUTO_OPEN, TOP_COFFEES_NEW_BADGE, MY_STATS_NEW_BADGE } from '@/lib/features'
 import NeoIcon from '@/components/neo/NeoIcon.vue'
 import NeoModal from '@/components/neo/NeoModal.vue'
 import NeoCopyRow from '@/components/neo/NeoCopyRow.vue'
@@ -1557,18 +1559,26 @@ const shareSub = computed(() => {
   return `${colleaguesLabel(c.count)}${qty} cez váš odkaz`
 })
 
-/** Item 2's sub-line: „{n} objednávky · naposledy {cycleName}“, or „Zatiaľ žiadne“ — as `{ text, data }`. */
-const historySub = computed(() => {
-  const list = orderedCycles.value
-  if (!list.length) return { text: 'Zatiaľ žiadne', data: '' }
-  // `cycles` arrives `ORDER BY created_at DESC` (friends.js), so the first row
-  // carrying an order is the most recent one.
-  // ⚠ The cycle NAME is returned APART from the app text (PI-T11 review): it is admin
-  // free text, and `NeoDrawer.vue` renders it in its own `data-user-copy` span so the
-  // vocabulary sweep reads „3 objednávky · naposledy" and never the name (FUP-T22).
-  // Composing it into one string here made the whole sub-line unmarkable.
-  return { text: `${ordersAccusativeLabel(list.length)} · naposledy`, data: list[0].name }
-})
+/**
+ * 23 §UC-MS-001 — WHICH TAB of „Moje objednávky" is open: `?tab=` on `/moje-objednavky`
+ * (`lib/my-stats.js STATS_TABS`), so a reload and the back button keep the tab and no
+ * tab is a menu row or a route of its own. The first tab carries NO parameter, which
+ * is why the drawer's row and every address a friend already knows land on it.
+ *
+ * ⚠ `router.replace`, not `push`: flipping between three tabs must not stack history
+ * entries under the back chevron. A repeated `?tab=a&tab=b` arrives as an array and
+ * reads as the first tab (`tabFromQuery`).
+ *
+ * ~~Item 2's sub-line „{n} objednávky · naposledy {cycleName}" / „Zatiaľ žiadne"
+ * (18 §UC-PI-004 item 2, `historySub`)~~ — SUPERSEDED by 23 §UC-MS-001 item 2: the row
+ * now says what is behind it („História, moje kávy, káva v čase"), a fixed string.
+ */
+const statsTab = computed(() => tabFromQuery(route.query.tab))
+
+function onStatsTab(key) {
+  const tab = queryOfTab(key)
+  router.replace({ path: route.path, query: tab ? { tab } : {} })
+}
 
 /**
  * The rows, in the spec's order. `view` maps the four navigating rows onto `.on`.
@@ -1591,9 +1601,16 @@ const historySub = computed(() => {
 const menuItems = computed(() => {
   const rows = [
     { key: 'shop', view: 'shop', icon: 'bag', label: 'Aktuálna ponuka', sub: shopSub.value },
+    // 23 §UC-MS-001 item 2 — the row's sub-line names the three tabs behind it, and the
+    // „Nové" badge (`acc`, like the Top 5 row's) says the statistics are new. One flip
+    // of `MY_STATS_NEW_BADGE` retires it.
     {
-      key: 'history', view: 'history', icon: 'list', label: 'Moje objednávky',
-      sub: historySub.value.text, subData: historySub.value.data,
+      key: 'history',
+      view: 'history',
+      icon: 'list',
+      label: 'Moje objednávky',
+      sub: 'História, moje kávy, káva v čase',
+      badge: MY_STATS_NEW_BADGE ? { text: 'Nové', tone: 'acc' } : null,
     },
     {
       key: 'balance',
@@ -2966,14 +2983,19 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
          „Otvoriť" link resolved to omitted. Nothing in this block writes anything.
 
          ⚠ Its own flex column (`portal2.jsx:201`), because the page column is not
-         one — the landing states space themselves through their children. -->
-    <div v-if="view === 'history'" style="display:flex;flex-direction:column;gap:12px">
-      <!-- 28px on phone / 34px on desktop (§UC-PI-009). `.h-screen .hl` is the
-           theme's own accent-block rule (`friends-theme.css:59`) — the size is the
-           only thing this call site supplies, and it does so through Tailwind
-           because the theme deliberately declares no `font-size` for `.h-screen`. -->
-      <h2 class="h-screen text-[28px] sm:text-[34px]">Moje <span class="hl">objednávky</span></h2>
+         one — the landing states space themselves through their children.
 
+         ⚠ MODULE 23 (§UC-MS-001): the view is now `PortalMyStats.vue` — the heading,
+         the three tabs (Objednávky / Moje kávy / V čase) and the friend's own
+         figures. THIS list is its DEFAULT SLOT, rendered on the first tab only, and
+         every piece of its state stays here in the session. The heading („Moje
+         objednávky", 28px / 34px, §UC-PI-009) moved into the component with it. -->
+    <PortalMyStats
+      v-if="view === 'history'"
+      :friend-id="props.friendId"
+      :tab="statsTab"
+      @select="onStatsTab"
+    >
       <!-- EMPTY STATE. „Lists only rounds with `hasOrder`" (resolved conflict 8), so
            a friend who has browsed but never submitted sees this rather than a list
            of rounds they had nothing to do with. -->
@@ -3065,7 +3087,7 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
           />
         </div>
       </div>
-    </div>
+    </PortalMyStats>
 
     <!-- ═══════════════ 18 §UC-PI-010 — „ZOSTATOK A PLATBY" (PI-T7) ══════════════
          The whole money picture, on the one screen that is allowed to show a

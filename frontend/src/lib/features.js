@@ -48,3 +48,10 @@ export const PROFILE_AUTO_OPEN = false
  * the accent tone (`.badge.acc`), never `danger`/`ok`: it is not a money badge.
  */
 export const TOP_COFFEES_NEW_BADGE = true
+
+/**
+ * Module 23 (23 §UC-MS-001 item 2): the „Nové" badge on the drawer's „Moje objednávky"
+ * row, which now also holds „Moje kávy" and „V čase". Same rule as the flag above: on
+ * while the feature is new, retired by ONE flip of this value, accent tone only.
+ */
+export const MY_STATS_NEW_BADGE = true

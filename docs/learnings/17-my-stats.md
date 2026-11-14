@@ -1,0 +1,149 @@
+# 17 — „Moja káva v číslach" (module 23, a friend's own statistics)
+
+Per-task lessons for module 23 (`docs/specification/23-my-stats.md`). Read this before
+touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.js`,
+`PortalMyStats.vue`, `lib/my-stats.js`, or the „Moje objednávky" view of
+`FriendPortalSession.vue`.
+
+---
+
+## MS-T1..T5 / the whole module in one branch (`task/my-stats`, 2026-11-14)
+
+### 1. Shape
+
+- PO asked for personal statistics beside „Top 5 káv", chose the prototype's „ukážka A"
+  (basic numbers), „Ochutnané N z 5" and „Káva v čase", parked the comparison with others,
+  and did NOT want new menu rows. Result: three tabs INSIDE „Moje objednávky"
+  (Objednávky / Moje kávy / V čase), no sixth friend route, no new drawer row.
+- Backend: `helpers/my-stats.js computeMyStats()` (PURE) + `routes/my-stats.js`
+  (`GET /api/my-stats/:friendId`, `requireFriendOwner`). Frontend: `lib/my-stats.js`
+  (display arithmetic, dependency-free), `PortalMyStats.vue` (the whole view), the session
+  owns which tab is open. No schema change, no write.
+
+### 2. The tab lives in the query, the view in the session
+
+- `/moje-objednavky?tab=kavy|v-case`; the first tab has NO parameter, so every address a
+  friend already knows keeps meaning what it meant, and the drawer link lands on tab 1.
+- `router.replace`, never `push`: three tabs must not become three Back presses.
+- `PortalMyStats.vue` takes `tab` as a prop and emits `select`; the session's `statsTab`
+  is a `computed` off `route.query.tab` (`tabFromQuery`, an unknown value ⇒ tab 1). That
+  keeps module 18's rule („every piece of portal state lives in the session") without the
+  component touching the router.
+- The history list was NOT moved into the component: it stays the session's markup and
+  state and is passed through the default SLOT. `portal-history.spec.js` kept passing
+  untouched apart from the drawer sub-line pin (§5 below) — moving 150 lines of working
+  list into a new file would have bought nothing and risked every pin on it.
+- The statistics request is the VIEW's (one `loadSeq`-guarded fetch per mount), never the
+  landing's: `payment-links.spec.js`'s „one balance request per landing" and the landing's
+  request budget are untouched, and switching tabs fetches nothing.
+- The history NEVER waits for the statistics: tab 1 renders the list at once and the card
+  appears when (and only if) the read answers with at least one counted order. A failed
+  read adds a slim banner + retry above the list; it does not replace it.
+
+### 3. One loader for two routes — `helpers/top-coffees-data.js`
+
+- „Ochutnané N z M" needs exactly the Top N the friend sees on `/top-kav`. A second copy
+  of the four SELECTs in the new route would have been a second home of module 22's input
+  set, so they moved out of `routes/top-coffees.js` into `loadTopCoffeeInputs()` and both
+  routes call it. `top-coffees.spec.js` ran green unchanged (46 tests) — the proof that
+  the extraction changed nothing.
+- The loader gained ADDITIVE columns for module 23 (`name`/`created_at` on the rounds,
+  `roastery` on the catalogue); `rankTopCoffees()` reads neither.
+- `coffeeEntry()` is now EXPORTED from `helpers/top-coffees.js`: the friend's own coffee
+  list must merge Brazil Caramelo's roasts exactly like the ranking does (D7), or „tasted"
+  could never match a merged entry. Same function, not a re-statement.
+- The rule stays: both files only SELECT. Which rounds/orders count is the pure helper's.
+
+### 4. What counts (the decisions that are easy to get wrong)
+
+- A counted order = `submitted`, in a counted round (module 22's D1) that is not the
+  `_placeholder` stand-in. An order in an OPEN round is invisible until that round is
+  uzavretá — §2 of the spec pins it live (submit ⇒ byte-identical answer; lock ⇒ moves).
+- **Ordered** needs at least one line with a real quantity. A `unit` line (priceable,
+  weightless) makes the round ordered and adds money, 0 g.
+- Weight is PHYSICAL (`analytics.js variantToKg`), capsules and brew bags included — not
+  the tier `volumeKg()`, which zeroes them. A friend who buys capsules bought coffee.
+- Money is `orders.total` once per order (goods only); the Packeta fee is reported in its
+  own sentence, never inside „Spolu za kávu" — the footnote says so.
+- `rounds_count` starts at the friend's FIRST ordered round. Without that, a friend who
+  joined in June reads „3 z 8" and looks like they skipped five orders they could not
+  have made.
+- Guests are never read. Per-friend aggregates never include them (CLAUDE.md).
+- Packs: `grams ÷ 250`, „≈" when it does not divide (PO: 150 g / 200 g / 1 kg packs exist,
+  so a raw pack count is meaningless). Cups: 18 g, rounded to tens.
+
+### 5. Own figures vs module 22's D11
+
+- D11 („no kg / packs / money on the friend surface") is about the CIRCLE. A friend's own
+  kg and EUR are theirs to see, and module 23 shows them. The `circle` block keeps D11:
+  `rank, tied, name, note, share, tasted` — a closed key set, pinned in §2.
+- PO parked the comparison with others (M6): nothing in the payload ranks people.
+
+### 6. The drawer row — 18 §UC-PI-004 item 2 is superseded
+
+- ~~„{n} objednávky · naposledy {cycleName}" / „Zatiaľ žiadne"~~ → the fixed
+  „História, moje kávy, káva v čase" + a „Nové" `acc` badge behind
+  `lib/features.js MY_STATS_NEW_BADGE` (mirrored in `e2e/helpers/features.js`).
+- Why fixed: the row now opens three things, and a sub-line that describes one of them
+  (the count) under-sells the other two. The count moved INTO the view („Objednávky N z M").
+- Consequences, all handled: the drawer no longer prints a round name (its `subData`
+  seam stays in `NeoDrawer.vue`, unused by this row); `ordersAccusativeLabel` lost this
+  caller but `GuestShareDialog.vue` still uses it — do not delete it.
+- Pins moved, each marked `SANCTIONED EDIT, module 23` in place: `portal-menu` (item 2's
+  three fixtures now prove NONE of them changes the row; `.badge` counts), `portal-history`
+  (the „drawer and list count the same rounds" test became „the list counts; the drawer
+  says a fixed line and no round name"), `portal-fidelity` (the 320 px drawer probe's
+  hostile text is the friend's name only), `portal-vocabulary` (the new view joins the
+  sweep), `api-security` (`FRIEND_IDENTITY_ENDPOINTS`), `e2e/helpers/portal.js`.
+
+### 7. Two real 320 px defects, both found by a HOSTILE payload
+
+The seeded data fit. A mocked payload with a three-digit weight and a long type label
+did not:
+
+- **The hero number**: „123.45 kg" at 88 px is 303 px wide in a 288 px card. Fixed with
+  `font-size: clamp(48px, 21vw, 88px)` + `flex-wrap` on the row (the unit may drop below).
+- **The type chip**: a `white-space: nowrap` chip with a 40-character purpose pushed the
+  document to 354 px. Fixed with `white-space: normal; overflow-wrap: anywhere; min-width: 0`
+  on that chip only.
+- Lesson: a „fits at 320 px" test on realistic data proves the data is short. Every text
+  the server sends (catalogue names, purposes, round names) and every number without an
+  upper bound needs a hostile case.
+- **The guard must name the offender.** The first red said only „document 354 > 320".
+  `expectNoOverflow` now makes ONE assertion over `{ document, body, ancestors, elements }`
+  — the diff of a red run lists the spilling elements with their left/right edges. Two
+  `expect`s in a row stop at the first and hide the useful one.
+
+### 8. The chart
+
+- One bar per counted round, per YEAR (a year switch only when the series spans more than
+  one; the newest opens). The year is read from the round's NAME first („Goriffee Jún
+  2026"), then its date — a round named for January but opened on 28 December belongs to
+  the year it is named for.
+- Bar labels are the month read from the name (Slovak stems, so „augusta" matches), else
+  the short date. Bars are buttons with an `aria-label`; the detail line under the chart
+  is the tooltip's job done for touch. More than nine bars ⇒ the `dense` class.
+- A skipped round is a stub, not a hole: the gap is the information.
+- Single series, so no legend and no palette question — a bar wears the theme's soft
+  accent and the selected one the full accent (plus `aria-pressed`, never colour alone).
+
+### 9. Copy
+
+All strings are PO-DRAFT (the PO approved the prototype's copy, the implementation
+re-uses it): vy-form, impersonal, „objednávka" never „kolo", „uzavreté". The tile
+„ani jedna vynechaná" appears only when N = M.
+
+### 10. Verification
+
+- `my-stats.spec.js` 49 tests: §1 pure homes with plain `node`, §2 the route, §3 the view.
+- Targeted batch, one worker, 14 files (`my-stats, top-coffees, api-security, portal-menu,
+  portal-history, portal-vocabulary, portal-fidelity, portal-shell, portal-appbar,
+  portal-landing, portal-session-boundary, self-hosted-fonts, portal-balance,
+  portal-explainer`): **475 passed, 3 skipped** (the three GL-T6c standing-link tests,
+  PARKED), files that ran reconciled against the list. The full suite was NOT run.
+
+### 11. Open for the PO
+
+- When to turn `MY_STATS_NEW_BADGE` (and module 22's `TOP_COFFEES_NEW_BADGE`) off.
+- The comparison with others (M6) — parked, nothing built.
+- The copy above is a draft until confirmed on staging.

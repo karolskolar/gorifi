@@ -128,7 +128,8 @@ export async function expectChromeName(page, name) {
  * The row is a `role="button"` whose accessible name is its label plus its
  * sub-line, and Playwright matches a role name as a case-insensitive SUBSTRING
  * unless `exact: true` — which is exactly what makes „Moje objednávky" resolve a
- * row whose full name is „Moje objednávky 3 objednávky · naposledy …". Scoped to
+ * row whose full name is „Moje objednávky História, moje kávy, káva v čase" (module 23;
+ * ~~„… 3 objednávky · naposledy …"~~). Scoped to
  * the drawer, because „Pozvať priateľa" would otherwise also see the appbar's
  * „Pozvať" chip.
  */

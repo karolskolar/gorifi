@@ -72,7 +72,9 @@
 `GET /api/top-coffees` — friend-authenticated (`validateFriendAuth(req)`, Bearer session
 or legacy shared password; its error/status passed through), read-only, no body, no query
 parameter, no limiter (an authenticated read like the other friend GETs), `Cache-Control:
-no-store`. Own router `backend/src/routes/top-coffees.js`, mounted UNGUARDED at
+no-store`. Own router `backend/src/routes/top-coffees.js` (its input SELECTs live in
+`helpers/top-coffees-data.js loadTopCoffeeInputs()` since module 23, which reads the same
+rows for „Ochutnané N z M" — one loader, two callers), mounted UNGUARDED at
 `/api/top-coffees` in `index.js` (the route gates itself). It is NOT an admin route and
 must never join `ADMIN_ENDPOINTS`; an admin token alone is not a friend identity → 401.
 
@@ -102,8 +104,11 @@ must never join `ADMIN_ENDPOINTS`; an admin token alone is not a friend identity
 
 - `backend/src/helpers/top-coffees.js` — PURE (no DB import, so a spec imports it with
   plain `node`): the type table, the capsule test, the Caramelo name rule, and
-  `rankTopCoffees({ cycles, catalog, offered, sales })` → the response object. The route
-  does the four SELECTs and nothing else. This is the ONE home of the metric.
+  `rankTopCoffees({ cycles, catalog, offered, sales })` → the response object. ~~The route
+  does the four SELECTs and nothing else.~~ The four SELECTs are
+  `helpers/top-coffees-data.js loadTopCoffeeInputs()` (module 23 — the route and
+  `routes/my-stats.js` both call it; it selects and nothing else). This is the ONE home of
+  the metric.
 - `frontend/src/components/PortalTopCoffees.vue` — the whole view (as `PortalExplainer.vue`
   is for its view): owns its fetch (`loadSeq`-guarded), the selected type, ~~the expanded
   rows~~ the list length (`showAll`) and the card's disclosure (`howOpen`, TC-T7) as local

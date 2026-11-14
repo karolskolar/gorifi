@@ -2,7 +2,7 @@ import { test, expect, request as playwrightRequest } from '@playwright/test'
 import { ADMIN_PASSWORD } from '../fixtures.js'
 import { ackExplainer, expectLanding, expectNoLanding, drawer, openMenu, menuGo, logout, dismissLandingState } from '../helpers/portal.js'
 import { makeAdmin } from '../helpers/admin.js'
-import { STANDING_GUEST_LINK, STANDING_PARKED } from '../helpers/features.js'
+import { MY_STATS_NEW_BADGE, STANDING_GUEST_LINK, STANDING_PARKED } from '../helpers/features.js'
 
 // PI-T2 — 18 §UC-PI-004, the hamburger drawer (`NeoDrawer.vue`), and
 // §UC-PI-019 item 17's `portal-menu.spec.js`.
@@ -268,23 +268,43 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     expect((await rows(page))[0].sub).toBe('Objednávky sú zatvorené')
   })
 
-  test('item 2 counts the rounds the friend ORDERED in, declined, newest named', async ({ page }) => {
+  // ⚠ SANCTIONED EDIT, module 23 (23 §UC-MS-001 item 2). ~~„item 2 counts the rounds the
+  // friend ORDERED in, declined, newest named" — „{n} objednávky · naposledy {name}" /
+  // „Zatiaľ žiadne" (18 §UC-PI-004 item 2)~~ is SUPERSEDED: the row now opens three tabs
+  // (Objednávky / Moje kávy / V čase), so its sub-line names them and is a FIXED string
+  // — the order count moved INTO the view („Objednávky N z M"). The three fixtures stay,
+  // because they are exactly the three histories the old sub-line told apart: the claim
+  // is now that NONE of them changes the row.
+  test('item 2 says what is behind it — one fixed sub-line whatever the history, and the „Nové" badge', async ({ page }) => {
     const friend = await makeFriend('Sub2')
     await signIn(page, friend)
     await stubBalance(page, 0)
+    const SUB = 'História, moje kávy, káva v čase'
+    const expectRow = async () => {
+      const row = (await rows(page))[1]
+      expect(row.label).toBe('Moje objednávky')
+      expect(row.sub).toBe(SUB)
+      if (MY_STATS_NEW_BADGE) {
+        expect(row.badge).toBe('Nové')
+        const tones = row.badgeClass.split(/\s+/)
+        expect(tones, 'the accent tone').toContain('acc')
+        // ⚠ On this drawer `danger`/`ok` mean MONEY (the balance row).
+        expect(tones).not.toContain('danger')
+        expect(tones).not.toContain('ok')
+        expect(tones).not.toContain('ok-solid')
+      } else {
+        expect(row.badge, 'the flag is off ⇒ no badge').toBeNull()
+      }
+    }
 
-    // None.
+    // No order at all.
     await stubCycles(page, [cycleRow({ n: 5, status: 'open' })])
     await open(page)
     await openMenu(page)
-    expect((await rows(page))[1].sub).toBe('Zatiaľ žiadne')
+    await expectRow()
     await page.keyboard.press('Escape')
 
-    // ⚠ The DECLENSION and the „newest" pick are both under test, and the fixture
-    // is built so neither can pass by accident: THREE ordered rounds (accusative
-    // plural „objednávky", not „objednávku"/„objednávok") and a FOURTH, newest
-    // round with no order of the friend's own — so „naposledy" naming it would be
-    // wrong, and naming the oldest ordered one would be wrong too.
+    // Three ordered rounds and a newer one without an order.
     await page.unroute('**/api/friends/cycles*')
     await stubCycles(page, [
       cycleRow({ n: 6, name: 'PI2 Newest No Order', status: 'open', created_at: '2026-09-09 10:00:00' }),
@@ -294,18 +314,21 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     ])
     await open(page)
     await openMenu(page)
-    expect((await rows(page))[1].sub).toBe('3 objednávky · naposledy PI2 September')
+    await expectRow()
+    // ⚠ Non-vacuity for „the name is gone": the round names are in the payload the page
+    // received, and the drawer prints none of them.
+    await expect(drawer(page)).not.toContainText('PI2 September')
+    await expect(drawer(page)).not.toContainText('naposledy')
     await page.keyboard.press('Escape')
 
-    // …and ONE ordered round takes the singular accusative.
+    // ONE ordered round.
     await page.unroute('**/api/friends/cycles*')
     await stubCycles(page, [cycleRow({ n: 10, name: 'PI2 Jediná', status: 'completed', hasOrder: true })])
     await open(page)
     // ⚠ SANCTIONED EDIT, PI-T4 (18 §UC-PI-006, immutability case (a)): a completed
     // round alone IS the CLOSED landing, which now opens its state modal by itself,
     // and the modal's scrim covers the hamburger — `openMenu()` would time out on
-    // actionability instead of measuring the sub-line. The claim (item 2's singular
-    // accusative) is untouched; only the way to the drawer is. ⚠ This is the one
+    // actionability instead of measuring the sub-line. ⚠ This is the one
     // fixture in this file that lands `closed` — but NOT the only one that needs this
     // call: since PI-T5, a `locked` round with NO OWN ORDER shows a state modal too,
     // which is why the two locked fixtures above (:189, :246) dismiss it as well. The
@@ -313,7 +336,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     // commit 100 lines above.
     await dismissLandingState(page)
     await openMenu(page)
-    expect((await rows(page))[1].sub).toBe('1 objednávku · naposledy PI2 Jediná')
+    await expectRow()
   })
 
   test('item 3\'s badge: danger under debt, ok otherwise, and NOTHING while it loads', async ({ page }) => {

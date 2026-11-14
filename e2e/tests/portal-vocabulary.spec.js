@@ -577,14 +577,17 @@ test.describe('PI-T11 · 18 §UC-PI-017 — the DOM sweep', () => {
       await expect(page.getByTestId('portal-landing')).toHaveAttribute('data-landing-state', 'open')
       await expectCleanCopy(page, 'the poisoned open landing', ['Aktuálna ponuka', 'Pozvať'])
 
-      // The drawer's history row: „1 objednávku · naposledy {name}" — the app half
-      // swept, the name excluded, and the ONE render still reads as one line.
+      // ~~The drawer's history row: „1 objednávku · naposledy {name}" — the app half
+      // swept, the name excluded~~ — SUPERSEDED by module 23 (23 §UC-MS-001 item 2): the
+      // sub-line is a fixed string, so the drawer prints NO round name at all — a stronger
+      // exclusion than a mark. The name's marked renders moved to the statistics tabs,
+      // swept in the „Views" test below.
       await openMenu(page)
       const historySub = drawer(page).locator('[data-menu-item="history"] .sub')
-      await expect(historySub).toHaveText(`1 objednávku · naposledy ${cycle.name}`)
-      await expectCleanCopy(page, 'the drawer with a poisoned history line',
-        ['Moje objednávky', '1 objednávku · naposledy'])
-      await expectExcluded(page, 'the drawer history line', cycle.name)
+      await expect(historySub).toHaveText('História, moje kávy, káva v čase')
+      await expectCleanCopy(page, 'the drawer on a poisoned open round',
+        ['Moje objednávky', 'História, moje kávy'])
+      await expect(drawer(page), 'the drawer names no round').not.toContainText(cycle.name)
 
       // „Zdieľať s kolegami" opens the ONE GuestShareDialog (on an open round, as here,
       // with its per-cycle section; GL-T6c added the standing-only locked/closed case).
@@ -850,6 +853,20 @@ test.describe('PI-T11 · 18 §UC-PI-017 — the DOM sweep', () => {
       // …and the expanded body, which renders the ordered lines.
       await page.getByTestId('history-round').first().click()
       await expectCleanCopy(page, '/moje-objednavky, expanded', ['Moje objednávky'])
+
+      // Module 23 (23 §UC-MS-005): the statistics tabs. The round is LOCKED and the
+      // order submitted, so it COUNTS — the summary, „Moje kávy" and „V čase" all render,
+      // and the last one prints the poisoned round name twice (the bar's detail card and
+      // „Najväčšia objednávka"), each inside its own `data-user-copy` mark.
+      await expect(page.getByTestId('stats-summary')).toBeVisible()
+      await expectCleanCopy(page, '/moje-objednavky, the summary', ['Moja káva v číslach', 'Balíčky kávy'])
+      await page.getByRole('tab', { name: 'Moje kávy' }).click()
+      await expect(page.getByTestId('stats-coffees')).toBeVisible()
+      await expectCleanCopy(page, '/moje-objednavky?tab=kavy', ['Najčastejšie objednávané', 'Čo pijem'])
+      await page.getByRole('tab', { name: 'V čase' }).click()
+      await expect(page.getByTestId('stats-biggest')).toContainText(cycle.name)
+      await expectCleanCopy(page, '/moje-objednavky?tab=v-case', ['Káva v každej objednávke', 'Najväčšia objednávka'])
+      await expectExcluded(page, 'the statistics „V čase" tab', cycle.name)
 
       await open(page, '/zostatok')
       await expectCleanCopy(page, '/zostatok', ['Zostatok a platby'])

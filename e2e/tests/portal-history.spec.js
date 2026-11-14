@@ -369,9 +369,13 @@ test.describe('PI-T6 · 18 §UC-PI-009 — the rounds list', () => {
       'the payload carries it with hasOrder false').toBe(true)
   })
 
-  test('the drawer item and the list count the SAME rounds', async ({ page }) => {
-    // §UC-PI-004 item 2's sub-line („{n} objednávky · naposledy {name}") and this
-    // view read one computed; they can never disagree about the number on screen.
+  // ⚠ SANCTIONED EDIT, module 23 (23 §UC-MS-001 item 2). ~~„the drawer item and the list
+  // count the SAME rounds" — §UC-PI-004 item 2's sub-line („{n} objednávky · naposledy
+  // {name}") and this view read one computed~~: the drawer row no longer counts anything
+  // (its sub-line is the fixed „História, moje kávy, káva v čase"), so there is ONE count
+  // on screen and it is this list. What stays pinned: the list's own count, and that the
+  // drawer prints neither a number nor a round name beside it.
+  test('the list counts the ordered rounds; the drawer row says a fixed sub-line and no round name', async ({ page }) => {
     const friend = await makeFriend('Drawer')
     await signIn(page, friend)
     await stubBalance(page)
@@ -388,8 +392,10 @@ test.describe('PI-T6 · 18 §UC-PI-009 — the rounds list', () => {
 
     await expect(rounds(page)).toHaveCount(2)
     await openMenu(page)
-    await expect(page.getByRole('dialog', { name: 'Menu' }))
-      .toContainText(`2 objednávky · naposledy PI6 D One ${uniq}`)
+    const menu = page.getByRole('dialog', { name: 'Menu' })
+    await expect(menu.locator('[data-menu-item="history"] .sub')).toHaveText('História, moje kávy, káva v čase')
+    await expect(menu).not.toContainText(`PI6 D One ${uniq}`)
+    await expect(menu).not.toContainText('naposledy')
   })
 })
 

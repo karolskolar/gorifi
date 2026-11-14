@@ -410,6 +410,12 @@ const FRIEND_IDENTITY_ENDPOINTS = [
   // friend credential ⇒ 401 both ways — the exact pair this sweep asserts. (The shared-
   // password 200, the dead-Bearer 401 and the closed key set live in `top-coffees.spec.js` §2.)
   { method: 'get', path: '/api/top-coffees' },
+  // Module 23 (23 §API) — „Moja káva v číslach", a friend's OWN figures. Friend IDENTITY
+  // (`requireFriendOwner`), mounted bare and gating itself BEFORE the row lookup, so an
+  // anonymous caller and an admin token alone both answer 401 — never 404, whatever the
+  // id. It belongs here and NEVER in `ADMIN_ENDPOINTS`. (Another friend's Bearer ⇒ 403,
+  // the dead-Bearer 401 and the closed key set live in `my-stats.spec.js` §2.)
+  { method: 'get', path: '/api/my-stats/1' },
 ]
 
 test.describe('API security — friend-identity authorization', () => {

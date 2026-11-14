@@ -639,7 +639,8 @@ const orderPickup = ref(null)
  * picker feed, so a location soft-deleted after this order chose it would leave the
  * badge blank on a party whose pickup is perfectly well defined.
  *
- * ⚠ `{ text, data }`, NOT one string (PI-T11 review, the drawer `historySub` shape):
+ * ⚠ `{ text, data }`, NOT one string (PI-T11 review, ~~the drawer `historySub` shape~~ —
+ * the drawer's `sub`/`subData` split, whose history producer 23 §UC-MS-001 item 2 retired):
  * `text` is APP copy („Packeta · " or nothing) and `data` is what a PERSON typed — the
  * Packeta address, the admin's location name, the free-text note. The session renders
  * `data` in its own `data-user-copy` span (FUP-T22 / 18 §UC-PI-017), so the vocabulary
