@@ -37,6 +37,39 @@ export const PLACEHOLDER_CYCLE = '_placeholder';
 /** The label of a line whose coffee has no purpose at all. */
 export const OTHER_TYPE_LABEL = 'Ostatné';
 
+// ── „Káva na jednu šálku" (23 §UC-MS-006, PO 2026-11-14) ─────────────────────────
+// `friends.cup_grams` is the friend's OWN dose behind the cup estimate. The column is
+// NULL until the friend chooses one, and NULL means „the default" — which lives on the
+// screen (`frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS`), never in the row, so the
+// default can move without a back-fill. The two bounds below are mirrored there and
+// pinned EQUAL by `my-stats.spec.js` §1.
+export const CUP_GRAMS_MIN = 5;
+export const CUP_GRAMS_MAX = 30;
+
+const CUP_GRAMS_ERROR = {
+  error: `Gramáž na jednu šálku musí byť celé číslo od ${CUP_GRAMS_MIN} do ${CUP_GRAMS_MAX} g`,
+  field: 'cup_grams',
+};
+
+/**
+ * The `cup_grams` key of a profile PATCH body. Absent ⇒ `{ value: undefined }` (the
+ * column is untouched); an explicit `null` ⇒ `{ value: null }` (back to the default);
+ * an integer NUMBER inside the bounds ⇒ itself. Everything else — a numeric string, a
+ * float, `true`, `[15]`, `{}` — is `{ error, field }`: a 400, never a coercion and
+ * never a 500 (the unbindable-body rule).
+ */
+export function parseCupGrams(body) {
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'cup_grams')) {
+    return { value: undefined };
+  }
+  const raw = body.cup_grams;
+  if (raw === null) return { value: null };
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= CUP_GRAMS_MIN && raw <= CUP_GRAMS_MAX) {
+    return { value: raw };
+  }
+  return { ...CUP_GRAMS_ERROR };
+}
+
 /** `coffee_products.roastery`'s own column default — an unknown roastery reads as it. */
 export const DEFAULT_ROASTERY = 'Goriffee';
 

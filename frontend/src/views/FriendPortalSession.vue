@@ -120,12 +120,13 @@ import PortalExplainer from '@/components/PortalExplainer.vue'
 // Module 22 (TC-T3): the „Top 5 káv" view — one self-contained component, like the explainer.
 import PortalTopCoffees from '@/components/PortalTopCoffees.vue'
 import PortalMyStats from '@/components/PortalMyStats.vue'
-import { queryOfTab, tabFromQuery } from '@/lib/my-stats'
+import { MAX_CUP_GRAMS, MIN_CUP_GRAMS, cupGramsOf, queryOfTab, tabFromQuery } from '@/lib/my-stats'
 import { STANDING_GUEST_LINK, PROFILE_AUTO_OPEN, TOP_COFFEES_NEW_BADGE, MY_STATS_NEW_BADGE } from '@/lib/features'
 import NeoIcon from '@/components/neo/NeoIcon.vue'
 import NeoModal from '@/components/neo/NeoModal.vue'
 import NeoCopyRow from '@/components/neo/NeoCopyRow.vue'
 import NeoCheckbox from '@/components/neo/NeoCheckbox.vue'
+import NeoStepper from '@/components/neo/NeoStepper.vue'
 import NeoDrawer from '@/components/neo/NeoDrawer.vue'
 
 const router = useRouter()
@@ -287,6 +288,12 @@ const profilePacketaOriginal = ref('')
 // landed (the box then renders unticked) can never withdraw a consent nobody touched.
 const profileWhatsapp = ref(false)
 const profileWhatsappOriginal = ref(false)
+// 23 §UC-MS-006 — „Káva na jednu šálku": the friend's own dose behind the cup estimate
+// in „Moje objednávky". Seeded per open like every field here; an unset column
+// (`cup_grams` NULL) shows the default, and the delta rule in `saveProfile` keeps a
+// value the friend never touched off the wire — so „never chosen" stays NULL.
+const profileCupGrams = ref(cupGramsOf(null))
+const profileCupGramsOriginal = ref(cupGramsOf(null))
 const profileSaving = ref(false)
 const profileError = ref('')
 
@@ -2103,6 +2110,8 @@ function openProfileModal() {
   // reads as unticked, and the delta rule above keeps that guess off the wire.
   profileWhatsapp.value = props.friend?.whatsapp_opt_in === 1 || props.friend?.whatsapp_opt_in === true
   profileWhatsappOriginal.value = profileWhatsapp.value
+  profileCupGrams.value = cupGramsOf(props.friend?.cup_grams)
+  profileCupGramsOriginal.value = profileCupGrams.value
   // §UC-GA-007: the CONFIRM is per-open UI state — an unlink the friend backed out of
   // (or closed the modal on) must not be half-armed when they come back. The link
   // state itself is NOT reset here: it belongs to the session, not to the modal.
@@ -2111,6 +2120,17 @@ function openProfileModal() {
   // Fire-and-forget: the GIS script load must not delay the modal, and its own failure
   // path is silent by design.
   mountGoogleProfileButton()
+}
+
+/**
+ * The cup card's „Zmeniť gramáž" (23 §UC-MS-006): the setting has ONE home, the profile
+ * modal, so the card only opens it and brings the field into view — the modal is long
+ * and the field sits under Packeta. A click, so not a term of the auto-open walk.
+ */
+async function openCupGramsSetting() {
+  openProfileModal()
+  await nextTick()
+  document.getElementById('pp-profile-cup')?.scrollIntoView({ block: 'center' })
 }
 
 // WA-T1 — the TEXT half of the opt-in row (the box toggles itself). `NeoCheckbox`
@@ -2158,6 +2178,11 @@ async function saveProfile() {
     // WA-T1: a strict boolean on the wire (the route 400s anything but true/false/0/1).
     if (profileWhatsapp.value !== profileWhatsappOriginal.value) {
       payload.whatsapp_opt_in = profileWhatsapp.value
+    }
+    // 23 §UC-MS-006: an integer inside the server's bounds — the stepper cannot
+    // leave them, and the route 400s anything else.
+    if (profileCupGrams.value !== profileCupGramsOriginal.value) {
+      payload.cup_grams = profileCupGrams.value
     }
     const updated = await api.updateFriendProfile(props.friendId, payload)
     // The parent owns `currentFriend`, the login-list row and the stored display
@@ -2994,7 +3019,9 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
       v-if="view === 'history'"
       :friend-id="props.friendId"
       :tab="statsTab"
+      :cup-grams="props.friend?.cup_grams ?? undefined"
       @select="onStatsTab"
+      @edit-cup-grams="openCupGramsSetting"
     >
       <!-- EMPTY STATE. „Lists only rounds with `hasOrder`" (resolved conflict 8), so
            a friend who has browsed but never submitted sees this rather than a list
@@ -3396,6 +3423,33 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
         :disabled="profileSaving"
       />
       <div class="field-help">Predvolená adresa pre doručenie Packetou (voliteľné).</div>
+    </div>
+
+    <!-- 23 §UC-MS-006 (PO 2026-11-14) — the friend's own dose per cup. A STEPPER, not
+         an `input.inp`: the value is a small whole number with hard bounds, and the
+         modal's input-ORDER pin (`portal-profile-modal.spec.js`) stays the four text
+         fields. `NeoStepper` has no `max` by design, so the ceiling is `inc-disabled`;
+         the floor is its `min`. Nothing here is required — a friend who never touches
+         it keeps the default, and the column stays NULL. -->
+    <div id="pp-profile-cup" data-testid="profile-cup-row">
+      <div id="pp-profile-cup-lbl" class="field-lbl">Káva na jednu šálku</div>
+      <div
+        role="group"
+        aria-labelledby="pp-profile-cup-lbl"
+        style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"
+      >
+        <NeoStepper
+          v-model="profileCupGrams"
+          :min="MIN_CUP_GRAMS"
+          :inc-disabled="profileCupGrams >= MAX_CUP_GRAMS"
+          :disabled="profileSaving"
+          dec-testid="profile-cup-dec"
+          val-testid="profile-cup-val"
+          inc-testid="profile-cup-inc"
+        />
+        <span style="font-size:14px;line-height:normal">g kávy</span>
+      </div>
+      <div class="field-help" data-testid="profile-cup-help">Podľa tejto gramáže sa počíta odhad šálok v časti „Moje objednávky". Voliteľné.</div>
     </div>
 
     <!-- Password-change fold — only for friends who HAVE a password (repo

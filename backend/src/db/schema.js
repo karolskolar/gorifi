@@ -971,6 +971,20 @@ function initDb() {
     // Column already exists, ignore
   }
 
+  // 23 §UC-MS-006 (PO 2026-11-14) — `friends.cup_grams`: how many grams of coffee the
+  // friend puts into ONE cup, the divisor of the „Odhad šálok" card in „Moje
+  // objednávky". NULLABLE, NO DEFAULT and NO back-fill on purpose: NULL means „the
+  // default dose" and the default lives on the screen (`frontend/src/lib/my-stats.js
+  // DEFAULT_CUP_GRAMS`), so it can change without touching a row. ONE writer — the
+  // friend's own `PATCH /friends/:id/profile` (`helpers/my-stats.js parseCupGrams()`);
+  // no admin route and neither `INSERT INTO friends` names the column.
+  // ALTER only, like every `friends` column since `active` (the PI-T9 convention above).
+  try {
+    db.run('ALTER TABLE friends ADD COLUMN cup_grams INTEGER');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+
   // Create invitations table
   db.run(`
     CREATE TABLE IF NOT EXISTS invitations (

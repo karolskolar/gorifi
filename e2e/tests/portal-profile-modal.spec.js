@@ -285,13 +285,18 @@ test.describe('Profile modal — structure on NeoModal (UC-FL-009)', () => {
     // now renders the WhatsApp opt-in row, whose privacy sentence is a `.field-help`:
     // ~~5~~ → 6, inserted at nth(3), E-mail and Packeta shift by one. The slot marker
     // existed precisely so this is an insertion and not a reorder.
-    await expect(dialog.locator('.field-help')).toHaveCount(6)
+    // ⚠ GROWN BY 23 §UC-MS-006 (PO 2026-11-14) — SANCTIONED EDIT: „Káva na jednu šálku"
+    // is a NEW row AFTER Packeta, so ~~6~~ → 7 with its help APPENDED at nth(6); the six
+    // above keep their text and their index. It is a stepper, not an `input.inp`, so
+    // the input-ORDER pin below is untouched.
+    await expect(dialog.locator('.field-help')).toHaveCount(7)
     await expect(dialog.locator('.field-help').nth(0)).toHaveText('Meno, ktorým sa prihlasujete. Nemení sa.')
     await expect(dialog.locator('.field-help').nth(1)).toHaveText('Celé meno. Uvádza sa na zásielke pri doručení Packetou a vidí ho správca aj kolegovia.')
     await expect(dialog.locator('.field-help').nth(2)).toHaveText('Pre koordináciu objednávky a odovzdanie.')
     await expect(dialog.locator('.field-help').nth(3)).toHaveText('Vaše číslo používame len na správy o vašej objednávke a jej odovzdaní. Súhlas môžete kedykoľvek zrušiť tu v profile.')
     await expect(dialog.locator('.field-help').nth(4)).toHaveText('Voliteľné. Packeta naň posiela informácie o zásielke; slúži aj na obnovenie prístupu.')
     await expect(dialog.locator('.field-help').nth(5)).toHaveText('Predvolená adresa pre doručenie Packetou (voliteľné).')
+    await expect(dialog.locator('.field-help').nth(6)).toHaveText('Podľa tejto gramáže sa počíta odhad šálok v časti „Moje objednávky". Voliteľné.')
     // The help the E-mail row REPLACES (§UC-PI-015 row 4) is really gone.
     await expect(dialog).not.toContainText('Bez e-mailu vám nevieme poslať odkaz na obnovenie prístupu.')
 

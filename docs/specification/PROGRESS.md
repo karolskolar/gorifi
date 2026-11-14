@@ -505,10 +505,17 @@ a stronger model (money paths, state machines, dense pin surfaces); untagged row
 - [x] MS-T4  UI e2e (`my-stats.spec.js` §3: drawer row, tabs + keyboard + deep link, every figure on mocked payloads, loading/error/empty, the real route on the real page, 320 px with a HOSTILE payload, 390 px, vocabulary) + the moved pins (`portal-menu` item 2 + `.badge` counts, `portal-history`, `portal-fidelity` drawer probe, `portal-vocabulary` views, `e2e/helpers/portal.js`, `e2e/helpers/features.js`) — `23 §Existing pins` ⚠ two real 320 px defects fixed (hero number, type chip — learnings 17 §7)
 - [x] MS-T5  `docs/specification/23-my-stats.md` + `docs/learnings/17-my-stats.md` + CLAUDE.md table row + two one-line rules + the loader claim rewritten in every copy (CLAUDE.md module-22 rule, 22 §API + §Homes, learnings 16 header) + 18 §UC-PI-004 item 2 struck → 23 §UC-MS-001 item 2 + these rows — `23 §Tasks`
 - [x] MS-T6  PO look on staging → **confirmed 2026-11-14** („OK, je to v poriadku, nasaď to na produkciu"): merged `--no-ff` into main, deployed to production. Still open: when to retire `MY_STATS_NEW_BADGE` (learnings 17 §11)
+- [x] MS-T7  The friend's own dose per cup (`23 §UC-MS-006`, M9 — ⚠ supersedes the header's „no schema change, no write route" for this ONE column): `friends.cup_grams INTEGER` (NULL = never chosen, no back-fill), `helpers/my-stats.js` `CUP_GRAMS_MIN/MAX` + `parseCupGrams`, ONE writer `PATCH /friends/:id/profile` (400 `{field:'cup_grams'}` before any write), display lib `DEFAULT_CUP_GRAMS = 18` / `cupGramsOf` / `cupsEstimate(grams, cupGrams)` (~~`CUP_GRAMS`~~), profile `NeoStepper` row (delta rule), the card's `cupGrams` prop + „Zmeniť gramáž", `my-stats.spec.js` §1/§2/§3e + `portal-profile-modal` `.field-help` 6 → 7 — learnings 17 §12–16
+- [ ] MS-T8  PO look on staging (dose per cup) → merge `--no-ff`, production
 
 
 ## Log
 
+- 2026-11-14 · MS-T7 · (this commit, branch `task/cup-grams`) · no PR (project convention) · **„Odhad šálok" from the
+  friend's own dose.** Optional profile setting „Káva na jednu šálku" (5–30 g, default 18 g kept), `friends.cup_grams`,
+  one writer (the profile PATCH), the card recomputes from a prop. Gate: `my-stats.spec.js` **58 passed** + 11
+  targeted files, one worker — **681 passed, 33 skipped** (PARKED standing link + profile auto-open), files
+  reconciled; full suite NOT run. Deployed to STAGING for the PO look (MS-T8); not merged.
 - 2026-11-14 · MS-T1..T5 · (this commit, branch `task/my-stats`) · no PR (project convention) · **Module 23 „Moja káva v číslach".**
   A friend's own statistics as three tabs inside „Moje objednávky" (Objednávky / Moje kávy / V čase): pure
   `helpers/my-stats.js`, friend-own `GET /api/my-stats/:friendId`, `PortalMyStats.vue`; module 22's input SELECTs

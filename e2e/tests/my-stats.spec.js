@@ -12,7 +12,7 @@
 // arithmetic is §1's, the SELECTs are §2's, and a screen measured on whatever the
 // gate DB happens to hold proves neither.
 import { test, expect, request as playwrightRequest } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ADMIN_PASSWORD, FRIENDS_PASSWORD } from '../fixtures.js'
@@ -29,6 +29,7 @@ const LIB = resolve(REPO, 'frontend/src/lib/my-stats.js')
 const PLURAL = resolve(REPO, 'frontend/src/lib/plural.js')
 const ROUTE = resolve(REPO, 'backend/src/routes/my-stats.js')
 const ROUTER = resolve(REPO, 'frontend/src/router.js')
+const BACKEND_SRC = resolve(REPO, 'backend/src')
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3997'
 const TIMEOUT = 20_000
@@ -383,14 +384,101 @@ test.describe('§1 the pure homes of the figures', () => {
     }
   })
 
-  test('frontend lib — the cup estimate is 18 g a cup, rounded to tens (whole cups under ten)', () => {
-    expect(L.CUP_GRAMS).toBe(18)
+  test('frontend lib — the cup estimate is 18 g a cup BY DEFAULT, rounded to tens (whole cups under ten)', () => {
+    // ⚠ SANCTIONED EDIT (23 §UC-MS-006, PO 2026-11-14): `CUP_GRAMS` became
+    // `DEFAULT_CUP_GRAMS` — the dose is now the friend's own setting, and 18 g is only
+    // what a friend who never chose one gets. Every figure below is unchanged.
+    expect(L.CUP_GRAMS, 'the fixed constant is gone, not kept beside the default').toBeUndefined()
+    expect(L.DEFAULT_CUP_GRAMS).toBe(18)
     expect(L.cupsEstimate(11950)).toBe(660)
     expect(L.cupsEstimate(1700)).toBe(90)
     expect(L.cupsEstimate(180)).toBe(10)
     expect(L.cupsEstimate(170)).toBe(9)
     expect(L.cupsEstimate(100)).toBe(6)
     for (const junk of [0, -1, NaN, 'x', null]) expect(L.cupsEstimate(junk), String(junk)).toBe(0)
+  })
+
+  test('frontend lib — the cup estimate divides by the friend\'s OWN dose; anything that is not one is the default', () => {
+    // The complaint this exists for: 6.25 kg read „≈ 350" at 18 g, „closer to 400" at 15 g.
+    expect(L.cupsEstimate(6250)).toBe(350)
+    expect(L.cupsEstimate(6250, 18)).toBe(350)
+    expect(L.cupsEstimate(6250, 15)).toBe(420)
+    expect(L.cupsEstimate(6250, 7)).toBe(890)
+    expect(L.cupsEstimate(6250, 30)).toBe(210)
+    expect(L.cupsEstimate(100, 15), 'under ten cups: whole cups').toBe(7)
+    for (const junk of [0, -1, NaN, 'x', null]) expect(L.cupsEstimate(junk, 15), String(junk)).toBe(0)
+
+    for (const own of [5, 7, 15, 18, 22, 30]) expect(L.cupGramsOf(own), String(own)).toBe(own)
+    // Never chosen (NULL), not hydrated yet (undefined), out of bounds, not whole, not
+    // a number: all the default — so the card can never divide by zero or by a string.
+    for (const junk of [null, undefined, 0, 4, 31, -15, 15.5, NaN, Infinity, '15', true, [15], {}]) {
+      expect(L.cupGramsOf(junk), JSON.stringify(junk) ?? String(junk)).toBe(18)
+      expect(L.cupsEstimate(6250, junk), JSON.stringify(junk) ?? String(junk)).toBe(350)
+    }
+  })
+
+  test('the dose\'s bounds: the frontend mirrors EQUAL the server\'s, the default sits inside them — and the server knows no default', () => {
+    expect(H.CUP_GRAMS_MIN).toBe(5)
+    expect(H.CUP_GRAMS_MAX).toBe(30)
+    expect(L.MIN_CUP_GRAMS, 'frontend MIN mirrors the server').toBe(H.CUP_GRAMS_MIN)
+    expect(L.MAX_CUP_GRAMS, 'frontend MAX mirrors the server').toBe(H.CUP_GRAMS_MAX)
+    expect(L.DEFAULT_CUP_GRAMS).toBeGreaterThanOrEqual(L.MIN_CUP_GRAMS)
+    expect(L.DEFAULT_CUP_GRAMS).toBeLessThanOrEqual(L.MAX_CUP_GRAMS)
+    // The default has ONE home, the frontend lib: NULL in the column means „the
+    // default", so changing it never touches a row.
+    expect(Object.keys(H).filter((k) => /cup/i.test(k)).sort()).toEqual(['CUP_GRAMS_MAX', 'CUP_GRAMS_MIN', 'parseCupGrams'])
+  })
+
+  test('parseCupGrams: absent ⇒ untouched, null ⇒ back to the default, a whole NUMBER in bounds ⇒ written, anything else ⇒ the one refusal', () => {
+    for (const body of [{}, { name: 'x' }, undefined, null, 'abc', 7, true]) {
+      expect(H.parseCupGrams(body), JSON.stringify(body) ?? 'undefined').toEqual({ value: undefined })
+    }
+    // An inherited key is not the friend's key.
+    expect(H.parseCupGrams(Object.create({ cup_grams: 15 }))).toEqual({ value: undefined })
+    expect(H.parseCupGrams({ cup_grams: null })).toEqual({ value: null })
+    for (const ok of [5, 6, 15, 18, 29, 30]) expect(H.parseCupGrams({ cup_grams: ok }), String(ok)).toEqual({ value: ok })
+
+    const refusal = { error: 'Gramáž na jednu šálku musí byť celé číslo od 5 do 30 g', field: 'cup_grams' }
+    for (const bad of [4, 31, 0, -15, 15.5, NaN, Infinity, '15', '', 'abc', true, false, [15], [], {}, { g: 15 }]) {
+      const got = H.parseCupGrams({ cup_grams: bad })
+      expect(got, JSON.stringify(bad) ?? String(bad)).toEqual(refusal)
+      expect('value' in got, 'a refusal carries no value to write').toBe(false)
+    }
+    // Each refusal is its own object — a caller mutating one cannot poison the next.
+    expect(H.parseCupGrams({ cup_grams: 99 })).not.toBe(H.parseCupGrams({ cup_grams: 99 }))
+  })
+
+  test('SOURCE: `friends.cup_grams` has ONE writer in backend/src — the friend\'s own profile PATCH', () => {
+    const files = []
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === 'node_modules' || e.name === 'uploads') continue
+        const full = resolve(dir, e.name)
+        if (e.isDirectory()) walk(full)
+        else if (e.name.endsWith('.js')) files.push(full)
+      }
+    }
+    walk(BACKEND_SRC)
+    expect(files.length, 'the walk really read the backend').toBeGreaterThan(40)
+
+    const writers = []
+    const mentions = []
+    for (const file of files) {
+      const raw = readFileSync(file, 'utf8')
+      const code = stripComments(raw)
+      const rel = file.slice(BACKEND_SRC.length + 1)
+      if (/cup_grams/.test(code)) mentions.push(rel)
+      // An assignment in SQL (`SET cup_grams = ?`, `cup_grams = excluded…`) or a column
+      // list of an INSERT INTO friends that names it.
+      const sets = code.match(/cup_grams\s*=(?!=)/g) || []
+      const inserts = (code.match(/INSERT INTO friends\s*\([^)]*\)/g) || []).filter((m) => /cup_grams/.test(m))
+      for (let i = 0; i < sets.length + inserts.length; i += 1) writers.push(rel)
+    }
+    expect(writers, 'every statement that writes the column').toEqual(['routes/friends.js'])
+    // …and nothing else even reads it by name: the profile GET is `SELECT *`, the
+    // statistics route never joins it (the card takes it from the hydrated friend).
+    expect(mentions.sort()).toEqual(['db/schema.js', 'helpers/my-stats.js', 'routes/friends.js'])
+    expect(stripComments(readFileSync(ROUTE, 'utf8')), 'the statistics route does not publish the dose').not.toMatch(/cup/i)
   })
 
   test('frontend lib — a bar\'s label is the month in the NAME (any case form), else the short date; its year likewise', () => {
@@ -543,6 +631,81 @@ test.describe('§2 GET /api/my-stats/:friendId', () => {
       expect(res.status(), `id ${id}`).toBe(404)
       expect(await res.json()).toEqual({ error: 'Priateľ nebol nájdený' })
     }
+  })
+
+  test('the dose (UC-MS-006): NULL until chosen; the friend\'s OWN profile PATCH writes a whole number in 5–30, refuses the rest with the row untouched, and `null` goes back to the default', async () => {
+    const profilePath = `/api/friends/${friend.id}/profile`
+    const read = async (who = friend) => {
+      const res = await ctx.get(`/api/friends/${who.id}/profile`, { headers: who.auth })
+      expect(res.status(), 'GET profile').toBe(200)
+      return res.json()
+    }
+    const patch = (data, who = friend) => ctx.patch(profilePath, { headers: who.auth, data })
+
+    // Never chosen: the KEY is published and it is null — no back-fill, no stored default.
+    const before = await read()
+    expect(Object.prototype.hasOwnProperty.call(before, 'cup_grams'), 'the profile publishes the key').toBe(true)
+    expect(before.cup_grams).toBeNull()
+
+    // The dose alone is a whole PATCH — no name, no contact field beside it.
+    const set = await patch({ cup_grams: 15 })
+    expect(set.status(), 'own dose').toBe(200)
+    const answer = await set.json()
+    expect(answer.cup_grams, 'the answer the portal merges into its friend').toBe(15)
+    expect(answer.name, 'nothing else moved').toBe(before.name)
+    expect((await read()).cup_grams).toBe(15)
+
+    // Every shape that is not a whole number in bounds: 400 with the field, never a 500 —
+    // and the row is read back each time.
+    for (const bad of [4, 31, 0, -15, 15.5, '15', '', 'abc', true, false, [15], [], {}, { g: 15 }]) {
+      const res = await patch({ cup_grams: bad })
+      expect(res.status(), `cup_grams ${JSON.stringify(bad)}`).toBe(400)
+      expect(await res.json(), `cup_grams ${JSON.stringify(bad)}`).toEqual({
+        error: 'Gramáž na jednu šálku musí byť celé číslo od 5 do 30 g', field: 'cup_grams',
+      })
+      expect((await read()).cup_grams, `still 15 after ${JSON.stringify(bad)}`).toBe(15)
+    }
+
+    // A refused dose refuses the WHOLE PATCH: the valid name beside it is not written.
+    const mixed = await patch({ name: `Premenovaný ${uniq}`, cup_grams: 99 })
+    expect(mixed.status()).toBe(400)
+    const afterMixed = await read()
+    expect(afterMixed.name, 'the name beside a refused dose').toBe(before.name)
+    expect(afterMixed.cup_grams).toBe(15)
+
+    // An ABSENT key is not a clear: another field's save leaves the dose alone.
+    const other1 = await patch({ packeta_address: 'Z-BOX Testovacia 1' })
+    expect(other1.status()).toBe(200)
+    expect((await other1.json()).cup_grams, 'the answer still carries it').toBe(15)
+    expect((await read()).cup_grams).toBe(15)
+
+    // Both bounds are inside the range.
+    for (const edge of [5, 30]) {
+      expect((await patch({ cup_grams: edge })).status(), `edge ${edge}`).toBe(200)
+      expect((await read()).cup_grams).toBe(edge)
+    }
+
+    // Identity: another friend's session, an admin token alone and nobody at all write nothing.
+    expect((await patch({ cup_grams: 12 }, other)).status(), 'another friend').toBe(403)
+    expect((await ctx.patch(profilePath, { headers: { 'X-Admin-Token': adminToken }, data: { cup_grams: 12 } })).status(), 'an admin is not the friend').toBe(401)
+    expect((await ctx.patch(profilePath, { data: { cup_grams: 12 } })).status(), 'anonymous').toBe(401)
+    expect((await read()).cup_grams, 'none of them wrote').toBe(30)
+    // …and the ADMIN's friend PATCH is not a second writer: it answers, the column stays.
+    const adminPatch = await admin(`/api/friends/${friend.id}`, { method: 'patch', data: { name: before.name, cup_grams: 12 } })
+    expect(adminPatch.status(), 'admin PATCH still answers').toBe(200)
+    expect((await read()).cup_grams, 'the admin route does not write the dose').toBe(30)
+    // The other friend's own row was never touched by any of the above.
+    expect((await read(other)).cup_grams).toBeNull()
+
+    // `null` = back to the default.
+    const cleared = await patch({ cup_grams: null })
+    expect(cleared.status()).toBe(200)
+    expect((await cleared.json()).cup_grams).toBeNull()
+    expect((await read()).cup_grams).toBeNull()
+
+    // The statistics payload is the same for every dose: it carries no cups and no dose.
+    const body = await stats()
+    expect(Object.keys(body).filter((k) => /cup/i.test(k))).toEqual([])
   })
 
   test('a friend with no order: 200, `no-store`, the CLOSED payload — zeros, and every closed coffee order as a missing bar', async () => {
@@ -1450,6 +1613,210 @@ test.describe('§3d guards: 320 px, a phone, the vocabulary', () => {
 
       await tab(page, 'time').click()
       await sweep('V čase', ['Káva v každej objednávke', 'Séria bez prestávky', 'Najväčšia objednávka', 'Odhad šálok'], [poison.round])
+    })
+  })
+})
+
+test.describe('§3e the friend\'s own dose per cup (UC-MS-006)', () => {
+  test.use({ viewport: DESKTOP })
+  test.afterAll(async () => { await UI.ctx?.dispose(); UI.ctx = null; UI.friend = null })
+
+  const cups = (page) => page.getByTestId('stats-cups')
+  const profile = (page) => page.getByRole('dialog', { name: 'Upraviť profil' })
+  const HELP = 'Podľa tejto gramáže sa počíta odhad šálok v časti „Moje objednávky". Voliteľné.'
+
+  /** Put the REAL friend's dose where a test needs it, and read it back. */
+  async function setDose(friend, value) {
+    const headers = { Authorization: `Bearer ${friend.token}` }
+    const res = await UI.ctx.patch(`/api/friends/${friend.id}/profile`, { headers, data: { cup_grams: value } })
+    expect(res.status(), `fixture dose ${value}`).toBe(200)
+  }
+  async function storedDose(friend) {
+    const res = await UI.ctx.get(`/api/friends/${friend.id}/profile`, { headers: { Authorization: `Bearer ${friend.token}` } })
+    expect(res.status()).toBe(200)
+    return (await res.json()).cup_grams
+  }
+  /** Every profile PATCH the page sends, with its body. */
+  function watchPatches(page) {
+    const seen = []
+    page.on('request', (req) => {
+      if (req.method() === 'PATCH' && /\/api\/friends\/\d+\/profile$/.test(new URL(req.url()).pathname)) seen.push(req.postDataJSON())
+    })
+    return seen
+  }
+
+  test('the card: 18 g until the friend chooses; „Zmeniť gramáž" opens the profile AT the field; saving 15 g recomputes the card at once, with the dose alone on the wire', async ({ page }) => {
+    const friend = await signInStats(page)
+    await setDose(friend, null)
+    const hits = await mockStats(page, MOCK)
+    const patches = watchPatches(page)
+    await openStats(page, '?tab=v-case')
+
+    // 4150 g: 230.6 cups at 18 g, 276.7 at 15 g.
+    await expect(cups(page)).toContainText('≈ 230')
+    await expect(cups(page)).toContainText('šálok z 4.15 kg, pri 18 g kávy na šálku')
+    const edit = page.getByTestId('stats-cups-edit')
+    await expect(edit).toHaveText('Zmeniť gramáž')
+    expect(await edit.evaluate((el) => el.tagName), 'a real button').toBe('BUTTON')
+    // Non-vacuity for „it opens": nothing is open yet.
+    await expect(profile(page)).toHaveCount(0)
+
+    await edit.click()
+    const dialog = profile(page)
+    await expect(dialog).toBeVisible()
+    const row = dialog.getByTestId('profile-cup-row')
+    await expect(row.locator('.field-lbl')).toHaveText('Káva na jednu šálku')
+    await expect(row.getByTestId('profile-cup-help')).toHaveText(HELP)
+    await expect(row.getByRole('group', { name: 'Káva na jednu šálku' })).toContainText('g kávy')
+    // The modal is long and the field sits under Packeta: it was brought into view.
+    await expect(row.getByTestId('profile-cup-val')).toBeInViewport({ ratio: 1 })
+    // A friend who never chose sees the default, not an empty control.
+    await expect(row.getByTestId('profile-cup-val')).toHaveText('18')
+
+    for (let i = 0; i < 3; i += 1) await row.getByTestId('profile-cup-dec').click()
+    await expect(row.getByTestId('profile-cup-val')).toHaveText('15')
+    // Nothing is saved, and the card has not moved, until „Uložiť".
+    expect(await storedDose(friend)).toBeNull()
+    expect(patches).toEqual([])
+
+    await dialog.getByRole('button', { name: 'Uložiť', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(cups(page)).toContainText('≈ 280')
+    await expect(cups(page)).toContainText('šálok z 4.15 kg, pri 15 g kávy na šálku')
+    await expect(cups(page)).not.toContainText('18 g')
+    expect(await storedDose(friend), 'the row').toBe(15)
+    // The delta rule: the name always rides, the dose because it changed — nothing else.
+    expect(patches, JSON.stringify(patches)).toEqual([{ name: friend.name, cup_grams: 15 }])
+    // The figures were NOT read again: the dose is the friend's, not the payload's.
+    expect(hits.n, 'one statistics read for the whole flow').toBe(1)
+
+    // A reload keeps it (the profile read is where it comes from), and the modal re-seeds from it.
+    await page.reload()
+    await expectLanding(page)
+    await expect(cups(page)).toContainText('pri 15 g kávy na šálku')
+    await expect(cups(page)).toContainText('≈ 280')
+    await page.getByTestId('stats-cups-edit').click()
+    await expect(profile(page).getByTestId('profile-cup-val')).toHaveText('15')
+  })
+
+  test('the stepper stays inside 5–30 g (a dispatched click included); „Zrušiť" writes nothing; an untouched or returned value is not sent', async ({ page }) => {
+    const friend = await signInStats(page)
+    await setDose(friend, 6)
+    await mockStats(page, MOCK)
+    const patches = watchPatches(page)
+    await openStats(page, '?tab=v-case')
+    // 4150 / 6 = 691.7
+    await expect(cups(page)).toContainText('≈ 690')
+    await expect(cups(page)).toContainText('pri 6 g kávy na šálku')
+
+    await page.getByTestId('stats-cups-edit').click()
+    const dialog = profile(page)
+    const val = dialog.getByTestId('profile-cup-val')
+    const dec = dialog.getByTestId('profile-cup-dec')
+    const inc = dialog.getByTestId('profile-cup-inc')
+    await expect(val).toHaveText('6')
+
+    // The floor.
+    await dec.click()
+    await expect(val).toHaveText('5')
+    await dec.click()
+    await dec.dispatchEvent('click')
+    await expect(val, 'never under the minimum').toHaveText('5')
+
+    // „Zrušiť": the card and the row are what they were.
+    await dialog.getByRole('button', { name: 'Zrušiť', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(cups(page)).toContainText('pri 6 g kávy na šálku')
+    expect(await storedDose(friend)).toBe(6)
+    expect(patches).toEqual([])
+
+    // The ceiling: „+" is disabled at 30, and a dispatched click does not pass it either.
+    await setDose(friend, 29)
+    await page.reload()
+    await expectLanding(page)
+    await expect(cups(page)).toContainText('pri 29 g kávy na šálku')
+    await page.getByTestId('stats-cups-edit').click()
+    await expect(val).toHaveText('29')
+    await expect(inc).toBeEnabled()
+    await inc.click()
+    await expect(val).toHaveText('30')
+    await expect(inc).toBeDisabled()
+    await inc.dispatchEvent('click')
+    await expect(val, 'never over the maximum').toHaveText('30')
+    await expect(dec).toBeEnabled()
+
+    // Back to where it started ⇒ not a change ⇒ the dose stays off the wire.
+    await dec.click()
+    await expect(val).toHaveText('29')
+    await dialog.getByRole('button', { name: 'Uložiť', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(patches, JSON.stringify(patches)).toEqual([{ name: friend.name }])
+    expect(await storedDose(friend)).toBe(29)
+    await expect(cups(page)).toContainText('pri 29 g kávy na šálku')
+  })
+
+  test('a friend who never touches the field keeps NULL: saving another field does not write the default into the row', async ({ page }) => {
+    const friend = await signInStats(page)
+    await setDose(friend, null)
+    await mockStats(page, MOCK)
+    const patches = watchPatches(page)
+    await openStats(page, '?tab=v-case')
+    await page.getByTestId('stats-cups-edit').click()
+    const dialog = profile(page)
+    await expect(dialog.getByTestId('profile-cup-val')).toHaveText('18')
+    await dialog.locator('#pp-profile-packeta').fill('Z-BOX Dávková 5, Bratislava')
+    await dialog.getByRole('button', { name: 'Uložiť', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(patches, JSON.stringify(patches)).toEqual([{ name: friend.name, packeta_address: 'Z-BOX Dávková 5, Bratislava' }])
+    expect(await storedDose(friend), 'still „never chosen"').toBeNull()
+    await expect(cups(page)).toContainText('pri 18 g kávy na šálku')
+  })
+
+  test.describe('320 px', () => {
+    test.use({ viewport: { width: 320, height: 800 } })
+
+    test('320 px: the card with its button and the profile\'s dose row both fit', async ({ page }) => {
+      const friend = await signInStats(page)
+      await setDose(friend, 30)
+      await mockStats(page, { ...MOCK, grams: 123_450 })
+      await openStats(page, '?tab=v-case')
+      const card = cups(page)
+      await expect(card).toContainText('pri 30 g kávy na šálku')
+      const m = await card.evaluate((el) => {
+        const client = document.documentElement.clientWidth
+        const spill = []
+        for (const node of [el, ...el.querySelectorAll('*')]) {
+          const r = node.getBoundingClientRect()
+          if (r.width && (r.right > client + 0.5 || r.left < -0.5)) spill.push(`${node.tagName}.${node.className} ${Math.round(r.left)}–${Math.round(r.right)}`)
+        }
+        return { client, doc: document.documentElement.scrollWidth, spill }
+      })
+      expect(m.client).toBe(320)
+      expect({ doc: m.doc <= m.client, spill: m.spill }, JSON.stringify(m)).toEqual({ doc: true, spill: [] })
+      // A touch target, not a hairline of text.
+      const box = await page.getByTestId('stats-cups-edit').boundingBox()
+      expect(box.height, `button height ${box.height}`).toBeGreaterThanOrEqual(32)
+
+      await page.getByTestId('stats-cups-edit').click()
+      const dialog = profile(page)
+      const row = dialog.getByTestId('profile-cup-row')
+      await expect(row.getByTestId('profile-cup-val')).toBeInViewport({ ratio: 1 })
+      // The LAYER and every scroller in it (CLAUDE.md: never only the document).
+      const layer = await row.evaluate((el) => {
+        const client = document.documentElement.clientWidth
+        const wide = []
+        for (let n = el; n; n = n.parentElement) {
+          if (n.scrollWidth > n.clientWidth + 1) wide.push(`${n.tagName}.${n.className} ${n.scrollWidth} > ${n.clientWidth}`)
+        }
+        const spill = []
+        for (const node of [el, ...el.querySelectorAll('*')]) {
+          const r = node.getBoundingClientRect()
+          if (r.width && (r.right > client + 0.5 || r.left < -0.5)) spill.push(`${node.tagName}.${node.className} ${Math.round(r.left)}–${Math.round(r.right)}`)
+        }
+        return { wide, spill, nodes: el.querySelectorAll('*').length }
+      })
+      expect(layer.nodes, 'a rendered row').toBeGreaterThan(5)
+      expect({ wide: layer.wide, spill: layer.spill }, JSON.stringify(layer)).toEqual({ wide: [], spill: [] })
     })
   })
 })

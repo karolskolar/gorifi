@@ -10,8 +10,34 @@
 /** The standard pack every weight is converted to (PO 2026-11-14). */
 export const PACK_GRAMS = 250
 
-/** Grams of coffee behind one cup in the estimate. */
-export const CUP_GRAMS = 18
+/**
+ * Grams of coffee behind one cup in the estimate, for a friend who has not chosen a
+ * dose of their own (`friends.cup_grams` NULL). The ONE home of the default — the
+ * server stores no default, so changing this line changes it for everybody who never
+ * touched the setting and for nobody who did.
+ */
+export const DEFAULT_CUP_GRAMS = 18
+
+/**
+ * The bounds of „Káva na jednu šálku" in the profile (23 §UC-MS-006). Mirrors of
+ * `backend/src/helpers/my-stats.js CUP_GRAMS_MIN / CUP_GRAMS_MAX`, pinned EQUAL by
+ * `my-stats.spec.js` §1 — the server is the rule, these only drive the stepper.
+ */
+export const MIN_CUP_GRAMS = 5
+export const MAX_CUP_GRAMS = 30
+
+/**
+ * The dose the estimate divides by: the friend's own `cup_grams` when it is a whole
+ * number inside the bounds, else the default. `null` (never chosen), `undefined` (the
+ * profile has not hydrated yet) and anything malformed all read as the default, so the
+ * card can never divide by zero or by a string.
+ */
+export function cupGramsOf(value) {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= MIN_CUP_GRAMS && value <= MAX_CUP_GRAMS
+    ? value
+    : DEFAULT_CUP_GRAMS
+}
 
 /**
  * Grams → 250 g packs. `exact` is false when the division left a remainder (a 200 g or
@@ -40,12 +66,14 @@ export function packsLabel(grams) {
 
 /**
  * The cup estimate, rounded to tens — it is an estimate, and „664" would claim a
- * precision that 18 g per cup does not have. Under ten cups it rounds to a whole cup.
+ * precision that a dose per cup does not have. Under ten cups it rounds to a whole cup.
+ * `cupGrams` is the friend's own dose (`friends.cup_grams`); it goes through
+ * `cupGramsOf()`, so an absent or malformed one is the default.
  */
-export function cupsEstimate(grams) {
+export function cupsEstimate(grams, cupGrams) {
   const g = Number(grams)
   if (!Number.isFinite(g) || g <= 0) return 0
-  const cups = g / CUP_GRAMS
+  const cups = g / cupGramsOf(cupGrams)
   return cups < 10 ? Math.round(cups) : Math.round(cups / 10) * 10
 }
 

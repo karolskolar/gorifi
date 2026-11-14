@@ -34,15 +34,25 @@ import { kgLabel } from '@/lib/kg'
 import { fmtDate } from '@/lib/dates'
 import { coffeesLabel, distinctCoffeesWord, ordersLabel, ordersLocativeLabel } from '@/lib/plural'
 import {
-  CUP_GRAMS, STATS_TABS, cupsEstimate, fmtShare, packsCount, packsLabel, roundShortLabel, roundYear,
+  STATS_TABS, cupGramsOf, cupsEstimate, fmtShare, packsCount, packsLabel, roundShortLabel, roundYear,
 } from '@/lib/my-stats'
 
 const props = defineProps({
   friendId: { type: [String, Number], required: true },
   /** Which tab is open — a `STATS_TABS` key. The session owns it (the `?tab=` query). */
   tab: { type: String, default: 'orders' },
+  /**
+   * The friend's own dose per cup (`friends.cup_grams`, 23 §UC-MS-006) — `null` when
+   * never chosen, `undefined` until the session's profile hydrates. Read through
+   * `cupGramsOf()`, so both are the default. A PROP, not part of the statistics
+   * payload: the profile is its one writer, and a save there re-computes the card
+   * without a second request.
+   */
+  cupGrams: { type: Number, default: undefined },
 })
-const emit = defineEmits(['select'])
+// `edit-cup-grams`: the card's „Zmeniť gramáž" — the session opens the profile modal,
+// which is the setting's only home.
+const emit = defineEmits(['select', 'edit-cup-grams'])
 
 /** How many coffees „Najčastejšie objednávané" lists. */
 const TOP_COFFEES = 5
@@ -503,8 +513,9 @@ const streak = computed(() => {
             </svg>
             <div class="ms-cups-text">
               <div class="ms-kicker">Odhad šálok</div>
-              <div class="ms-cups-n">≈ {{ cupsEstimate(stats.grams) }}</div>
-              <div class="ms-cups-s">šálok z {{ kgLabel(stats.grams) }}, pri {{ CUP_GRAMS }} g kávy na šálku</div>
+              <div class="ms-cups-n" data-testid="stats-cups-n">≈ {{ cupsEstimate(stats.grams, cupGrams) }}</div>
+              <div class="ms-cups-s">šálok z {{ kgLabel(stats.grams) }}, pri {{ cupGramsOf(cupGrams) }} g kávy na šálku</div>
+              <button type="button" class="ms-cups-edit" data-testid="stats-cups-edit" @click="emit('edit-cup-grams')">Zmeniť gramáž</button>
             </div>
           </section>
         </template>
@@ -705,4 +716,14 @@ const streak = computed(() => {
 .ms-cups-text { min-width: 0; }
 .ms-cups-n { font-family: var(--font-display); font-weight: 900; font-size: 56px; line-height: 0.9; margin-top: 2px; }
 .ms-cups-s { font-size: 13px; line-height: 1.35; margin-top: 4px; }
+/* A text button, but a real tap target: the padding carries the height, the margin
+   takes it back so the card does not grow by more than a line. */
+.ms-cups-edit {
+  display: inline-flex; align-items: center; min-height: 36px;
+  margin: 2px 0 -8px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: #fff; font: inherit; font-size: 13px; font-weight: 700; line-height: 1.35;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.ms-cups-edit:hover { color: var(--accent, #ff2d87); }
+.ms-cups-edit:focus-visible { outline: 2px solid var(--accent, #ff2d87); outline-offset: 3px; border-radius: 4px; }
 </style>

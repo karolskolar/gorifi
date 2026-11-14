@@ -5,6 +5,8 @@
 > there), Moje kávy, V čase. Read-only: one new friend-authenticated `GET`, one pure
 > helper, one view component, one display-arithmetic lib. No schema change, no migration,
 > no write anywhere, **no new route and no new menu row**.
+> ⚠ ~~No schema change, no write anywhere~~ — superseded for ONE column by M9 / UC-MS-006
+> (2026-11-14): `friends.cup_grams`, written by the existing profile PATCH. Still no new route.
 > Out of scope (PO 2026-11-14): any comparison with other friends („porovnanie s ostatnými"
 > — parked, not built), an admin surface, guests, bakery, export, caching, history older
 > than the data (nothing is stored; everything is computed on request).
@@ -23,10 +25,11 @@
 | M2 | **Counted orders** = the friend's `orders.status = 'submitted'` rows in **counted rounds**: module 22's D1 (`COALESCE(type,'coffee') = 'coffee'` and `status IN ('locked','completed')`) minus the `_placeholder` round. An open or planned order never counts — the figures move once per order, when it is closed. |
 | M3 | **Packs = 250 g equivalents.** Coffee is sold in 150 g, 200 g, 250 g, 500 g and 1 kg packs, so a raw pack count means nothing; the tile shows `grams ÷ 250`, rounded, with „≈" when the division leaves a remainder, and says „v prepočte na 250 g". |
 | M4 | **„Ochutnané N z M"** = how many of the circle's top coffees (module 22's ranking, cut to its `top`) the friend has ordered, per type. It publishes rank, name and share only — module 22's D11 (no kg / packs / money about the circle) holds. |
-| M5 | **„Káva v čase"** = one bar per counted round, per year, with a tappable detail; plus the longest unbroken run, the biggest order and a cup estimate (18 g per cup). |
+| M5 | **„Káva v čase"** = one bar per counted round, per year, with a tappable detail; plus the longest unbroken run, the biggest order and a cup estimate (~~18 g per cup~~ → the friend's own dose, 18 g until chosen — M9). |
 | M6 | **No comparison with others** — no percentile, no „more than X % of friends", no ranking of people. |
 | M7 | **Money = goods only.** `total` sums `orders.total` (never `delivery_fee`); the Packeta fees are reported separately, in one sentence under the card. |
 | M8 | **Guests never count** — these are per-friend figures (CLAUDE.md, guest aggregates). |
+| M9 | **The dose per cup is the friend's own** (PO 2026-11-14, after a member's „niektoré som robil z 15 g"): an optional profile setting „Káva na jednu šálku", a whole number **5–30 g**, stored in `friends.cup_grams`. NULL = never chosen = the default **18 g** (the shipped figure, so nobody's number moved). UC-MS-006. |
 
 ## Data rules
 
@@ -91,7 +94,9 @@ All of them live in `backend/src/helpers/my-stats.js computeMyStats()` (PURE, no
 plain `node`):
 
 - `packsOf / packsCount / packsLabel` — M3: „48" / „≈ 48" / „≈ 48 × 250 g".
-- `cupsEstimate` — `grams ÷ 18`, rounded to tens (to a whole cup under ten).
+- `cupsEstimate(grams, cupGrams)` — ~~`grams ÷ 18`~~ `grams ÷ cupGramsOf(cupGrams)`, rounded to tens (to a
+  whole cup under ten). `cupGramsOf()` = the friend's dose when it is a whole number in
+  `MIN_CUP_GRAMS..MAX_CUP_GRAMS`, else `DEFAULT_CUP_GRAMS` (18) — the default's ONE home (M9).
 - `roundShortLabel(name, date)` — the bar's label: the month read from the round's NAME
   (Slovak stems, any case form → „Jan" … „Dec"), else the short date `D. M.`.
 - `roundYear(name, date)` — a four-digit year in the name wins, else the date's year.
@@ -108,6 +113,9 @@ plain `node`):
 | The ranking's input rows | `backend/src/helpers/top-coffees-data.js loadTopCoffeeInputs()` — both routes |
 | The route | `backend/src/routes/my-stats.js` |
 | Display arithmetic + the tab ↔ query map | `frontend/src/lib/my-stats.js` |
+| The dose per cup: bounds + body parser | `backend/src/helpers/my-stats.js` (`CUP_GRAMS_MIN/MAX`, `parseCupGrams`) — mirrored, pinned EQUAL, in the display lib |
+| The dose per cup: the ONE writer | `backend/src/routes/friends.js` `PATCH /:id/profile` |
+| The dose per cup: the default (18 g) | `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS` — the server stores none |
 | The whole view (heading, tabs, three panels) | `frontend/src/components/PortalMyStats.vue` |
 | Which tab is open, the history list's state | `frontend/src/views/FriendPortalSession.vue` (module 18's session rule) |
 | Slovak count forms | `frontend/src/lib/plural.js` (`coffeesLabel`, `distinctCoffeesWord`, `ordersLocativeLabel`) |
@@ -175,7 +183,31 @@ plain `node`):
    for a round before the friend's first order.
 3. Tiles: „Séria bez prestávky" (the longest run; „, stále trvá" when it reaches the newest
    round) and „Najväčšia objednávka".
-4. „Odhad šálok": „≈ N šálok z {kg}, pri 18 g kávy na šálku".
+4. „Odhad šálok": „≈ N šálok z {kg}, pri ~~18~~ {dose} g kávy na šálku" + the text button „Zmeniť
+   gramáž" (UC-MS-006).
+
+## UC-MS-006 — The friend's own dose per cup (M9)
+
+1. **Store.** `friends.cup_grams INTEGER`, nullable, no default, no back-fill (ALTER only). NULL
+   means „never chosen" and reads as the default. The default (18 g) lives ONLY in
+   `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS`: changing that line moves everybody who
+   never touched the setting and nobody who did.
+2. **Write.** The friend's own `PATCH /api/friends/:id/profile` is the ONE writer (identity as
+   that route already has it). `cup_grams` absent ⇒ untouched; `null` ⇒ back to the default; a
+   whole NUMBER 5–30 ⇒ written; anything else (a numeric string, a float, a boolean, an array,
+   an object, out of range) ⇒ 400 `{ error: 'Gramáž na jednu šálku musí byť celé číslo od 5 do
+   30 g', field: 'cup_grams' }`, validated before ANY write of that request. The admin PATCH
+   does not write it; no guest or admin surface reads it.
+3. **Read.** It rides the friend object (`GET /:id/profile` and the PATCH answer). The stats
+   payload carries NO dose — the 15-key set is unchanged — so the card takes it as a PROP from
+   the session's hydrated friend and recomputes on save with no second stats request.
+4. **Profile.** A row „Káva na jednu šálku" after Packeta, before the password fold: a
+   `NeoStepper` (floor 5, ceiling 30, both JS-guarded) + „g kávy", help „Podľa tejto gramáže sa
+   počíta odhad šálok v časti „Moje objednávky". Voliteľné.". It opens on the stored dose, or 18.
+   DELTA rule: the key is sent only when the value differs from the one the modal opened with,
+   so saving another field never turns „never chosen" into a stored 18.
+5. **Card.** „Zmeniť gramáž" opens the profile modal (a click — not a self-raising overlay, so
+   18 §UC-PI-015's mount/term counts are unchanged) and scrolls the row into view.
 
 ## States shared by tabs 2 and 3
 
@@ -200,6 +232,8 @@ render inside `data-user-copy`.
 
 - MS-T1 the pure helper + §1 tests · MS-T2 the route + §2 tests · MS-T3 the view, the
   session wiring, the drawer row · MS-T4 UI e2e + the moved pins · MS-T5 docs.
+- MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the
+  card's prop + „Zmeniť gramáž", §1/§2/§3e tests, `portal-profile-modal`'s `.field-help` count 6 → 7.
 
 ## Verification
 

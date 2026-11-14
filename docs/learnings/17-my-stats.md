@@ -18,7 +18,7 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
 - Backend: `helpers/my-stats.js computeMyStats()` (PURE) + `routes/my-stats.js`
   (`GET /api/my-stats/:friendId`, `requireFriendOwner`). Frontend: `lib/my-stats.js`
   (display arithmetic, dependency-free), `PortalMyStats.vue` (the whole view), the session
-  owns which tab is open. No schema change, no write.
+  owns which tab is open. ~~No schema change, no write.~~ (One column since MS-T7, §12.)
 
 ### 2. The tab lives in the query, the view in the session
 
@@ -70,7 +70,7 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
   have made.
 - Guests are never read. Per-friend aggregates never include them (CLAUDE.md).
 - Packs: `grams ÷ 250`, „≈" when it does not divide (PO: 150 g / 200 g / 1 kg packs exist,
-  so a raw pack count is meaningless). Cups: 18 g, rounded to tens.
+  so a raw pack count is meaningless). Cups: ~~18 g~~ the friend's own dose (18 g until chosen — §12), rounded to tens.
 
 ### 5. Own figures vs module 22's D11
 
@@ -147,3 +147,66 @@ re-uses it): vy-form, impersonal, „objednávka" never „kolo", „uzavreté".
 - When to turn `MY_STATS_NEW_BADGE` (and module 22's `TOP_COFFEES_NEW_BADGE`) off.
 - The comparison with others (M6) — parked, nothing built.
 - The copy above is a draft until confirmed on staging.
+
+## MS-T7 / the friend's own dose per cup (`task/cup-grams`, 2026-11-14)
+
+### 12. Why, and what was decided
+
+A member read „≈ 350 šálok … pri 18 g kávy na šálku" and answered „niektoré som robil z 15 g,
+takže som asi bližšie k 400". PO: make it an optional profile setting, pick a default. Decided
+(23 M9, §UC-MS-006):
+
+- **Default stays 18 g** — the shipped figure, so no friend's number moved on deploy. It has ONE
+  home, `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS`; the server stores no default.
+- **`friends.cup_grams INTEGER`, NULL = never chosen.** No DEFAULT and no back-fill on purpose: a
+  stored 18 would freeze every friend at today's default, and a later default change could not
+  reach them.
+- **5–30 g, whole numbers.** A float or a numeric string is a 400, not a rounding: the stepper
+  only ever sends an integer, so anything else is not this UI.
+
+### 13. Where each half lives
+
+- Bounds + `parseCupGrams(body)` → `backend/src/helpers/my-stats.js` (pure, so §1 imports it with
+  plain `node`); mirrored as `MIN_CUP_GRAMS`/`MAX_CUP_GRAMS` in the display lib and pinned EQUAL.
+  `parseCupGrams` returns `{value: undefined}` for an absent key — including a non-object body and
+  an INHERITED key — `{value: null}`, `{value: n}`, or a fresh `{error, field}`.
+- ONE writer: `PATCH /friends/:id/profile`. The check sits before every write of the request, so
+  `{name, cup_grams: 4}` changes neither column (pinned by reading the row back). The admin PATCH
+  ignores the key (pinned). §1 walks `backend/src` in SOURCE: the only file that writes the column
+  is `routes/friends.js`, and `routes/my-stats.js` never mentions it.
+- The value reaches the card as a PROP (`:cup-grams="props.friend?.cup_grams ?? undefined"`), not
+  through the stats payload: the friend object is already hydrated, `FriendPortal.vue
+  onProfileSaved` already merges the PATCH answer, and the 15-key payload pin stays closed. The
+  e2e counts stats requests around a save: exactly one.
+
+### 14. Traps
+
+- **The delta rule is what keeps NULL.** The modal seeds the stepper with `cupGramsOf(stored)`,
+  i.e. 18 for a friend who never chose. Sending the field on every save would write 18 into the
+  row the first time such a friend fixes a phone number. The payload carries `cup_grams` only when
+  it differs from the open-time value (same shape as the WhatsApp checkbox, 21 §UC-WA-003).
+  Consequence, accepted: a friend on NULL cannot store an explicit 18 — it would read the same.
+- `NeoStepper` has no `max` prop: the ceiling is `:inc-disabled="value >= MAX_CUP_GRAMS"`, which
+  the component guards in JS too (a dispatched click on the disabled „+" is pinned as a no-op).
+- The stepper is not an `<input>`, so `portal-profile-modal.spec.js`'s input-id ORDER pin did not
+  move; its `.field-help` count did (6 → 7, a sanctioned edit with the new string pinned).
+- „Zmeniť gramáž" opens the profile modal on a CLICK, so it is not a self-raising overlay: 18
+  §UC-PI-015's ten mounts / eight terms are untouched.
+- A text button in a card is ~18 px tall by itself. It is `inline-flex; min-height: 36px` with a
+  negative bottom margin so the card does not grow; the 320 px test pins height ≥ 32.
+
+### 15. Verification
+
+- `my-stats.spec.js` 58 tests (was 49): §1 +5 (default, own dose, bounds EQUAL, parser shapes, the
+  source one-writer walk), §2 +1 (the route end to end), §3e +4 (card → profile → save → recount;
+  floor/ceiling; untouched field keeps NULL; 320 px).
+- Targeted batch, one worker, 11 files (`portal-profile-modal, whatsapp-schema,
+  google-auth-schema, guest-standing-link, portal-vocabulary, portal-fidelity, api-security,
+  nonstring-body-shape, friends-consolidation, portal-appbar, portal-history`): **681 passed,
+  33 skipped** (22 standing-link + 11 profile auto-open, both PARKED), files that ran reconciled
+  against the list. The full suite was NOT run.
+
+### 16. Open for the PO
+
+- The copy („Káva na jednu šálku", the help line, „Zmeniť gramáž") is a draft until confirmed.
+- 18 g as the default: say so if 15 g (or another dose) fits the circle better — one line.
