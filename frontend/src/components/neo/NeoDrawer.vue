@@ -40,7 +40,9 @@ const props = defineProps({
   // „{code} · člen od 2024" row is demo data and is deliberately NOT ported.
   friendName: { type: String, default: '' },
   // The menu rows, in render order. Shape per row:
-  //   { key, icon, label, sub?, subData?, badge?: { text, tone: 'danger'|'ok' }, on?: bool }
+  //   { key, icon, label, sub?, subData?, badge?: { text, tone: 'danger'|'ok'|'acc' }, on?: bool }
+  // `tone` is a theme `.badge` modifier: `danger`/`ok` are the balance row's MONEY tones;
+  // `acc` (module 22) is the accent „Nové" badge of the „Top 5 káv" row — not money.
   // ⚠ `subData` is PERSON-TYPED text appended to `sub` after one space (today: the
   // „Moje objednávky" row's last cycle name). It renders in its own `data-user-copy`
   // span (FUP-T22 / 18 §UC-PI-017) so the vocabulary sweep reads the app half only.

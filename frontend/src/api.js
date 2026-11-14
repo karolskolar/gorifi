@@ -508,6 +508,10 @@ export const api = {
   updateSubscriptions: (friendId, types) => request(`/subscriptions/friend/${friendId}`, { method: 'PUT', body: { types } }),
   adminUpdateSubscriptions: (friendId, types) => request(`/subscriptions/admin/${friendId}`, { method: 'PUT', body: { types } }),
 
+  // Module 22 (TC-T3): „Top 5 káv" — the circle's favourite coffees per type. Friend
+  // read (Bearer token auto-included); shares and round counts only, no volumes (D11).
+  getTopCoffees: () => request('/top-coffees'),
+
   // Transactions
   getTransactions: (friendId) => request(`/transactions/friend/${friendId}`),
   addPayment: (friend_id, order_id, amount, note, date) => request('/transactions/payment', {

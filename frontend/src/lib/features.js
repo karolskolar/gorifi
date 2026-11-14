@@ -40,3 +40,11 @@ export const GUEST_WAITLIST = false
  * the route's 400 are untouched.
  */
 export const PROFILE_AUTO_OPEN = false
+
+/**
+ * Module 22 (22 §UC-TC-001 item 2): the „Nové" badge on the drawer's „Top 5 káv" row.
+ * `true` — the feature is new. A „new" badge has no natural end, so retiring it is ONE
+ * flip of this value (no date logic, no per-friend „seen" state). The badge renders in
+ * the accent tone (`.badge.acc`), never `danger`/`ok`: it is not a money badge.
+ */
+export const TOP_COFFEES_NEW_BADGE = true

@@ -2,12 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 import api from './api'
 
 const routes = [
-  // ── The authenticated friend portal: FOUR routes, ONE view, ONE session ──────
+  // ── The authenticated friend portal: ~~FOUR~~ FIVE routes, ONE view, ONE session ──
   //
   // 18 §UC-PI-001. `FriendPortal.vue` stays the one authenticated shell and
   // `FriendPortalSession.vue` the one session component; `meta.view` is the only
-  // thing that differs between these four entries, and the session reads it to
-  // decide WHICH view to render inside the same instance.
+  // thing that differs between these ~~four~~ five entries, and the session reads it
+  // to decide WHICH view to render inside the same instance. (Module 22, TC-T3 added
+  // the fifth, `/top-kav` → `view: 'top'`, „Top 5 káv" — on exactly the same terms.)
   //
   // ⚠ They are separate ROUTES rather than in-place state (18 resolved conflict 7)
   // so the phone back button returns to the offer instead of leaving the site, and
@@ -16,7 +17,7 @@ const routes = [
   // (`FriendPortal.vue:136-146`, `:key="sessionSeq"`) is what keeps friend A's data
   // off friend B's screen.
   //
-  // ⚠ No auth guard, deliberately. An anonymous visit to any of the four must show
+  // ⚠ No auth guard, deliberately. An anonymous visit to any of the ~~four~~ five must show
   // the LOGIN state on the SAME URL (§UC-PI-001 acceptance), so that logging in
   // lands on the view that was asked for; a redirect to `/` would lose it. The real
   // gate is server-side, as everywhere else.
@@ -44,8 +45,17 @@ const routes = [
     component: () => import('./views/FriendPortal.vue'),
     meta: { view: 'explainer' }
   },
+  // 22 §UC-TC-001 — „Top 5 káv", the circle's favourite coffees per type. The fifth
+  // portal view: same component, same session, no guard (anonymous ⇒ the login state
+  // on this URL), exactly like the four above.
+  {
+    path: '/top-kav',
+    name: 'friend-top',
+    component: () => import('./views/FriendPortal.vue'),
+    meta: { view: 'top' }
+  },
   // The cycle DEEP LINK (18 §UC-PI-018) — a standalone screen with its own `.app`
-  // root and chrome, NOT one of the four views above. It keeps working forever:
+  // root and chrome, NOT one of the ~~four~~ five views above. It keeps working forever:
   // the URL sits in share messages, in mail and in the admin's links.
   {
     path: '/cycle/:cycleId',

@@ -37,6 +37,7 @@ import magicLinkRouter from './routes/magic-link.js';
 import coffeeProductsRouter from './routes/coffee-products.js';
 import imagesRouter from './routes/images.js';
 import notificationsRouter from './routes/notifications.js';
+import topCoffeesRouter from './routes/top-coffees.js';
 import { sweepInterruptedEmailRows } from './helpers/outbox.js';
 import { isDbBusy, sendDbBusy } from './helpers/db-busy.js';
 
@@ -111,6 +112,10 @@ app.use('/api/magic-link', magicLinkRouter);
 // sweep's reviewer doesn't "fix" it). The route validates :filename against a
 // strict content-hash regex, so traversal is foreclosed by construction.
 app.use('/api/images', imagesRouter);
+// Module 22 (TC-T2): „Top 5 káv" — a FRIEND read. ⚠ BARE on purpose: the route gates
+// itself with `validateFriendAuth` (an admin token alone is not a friend → 401), so it is
+// neither `requireAdmin`-wrapped nor in ADMIN_ENDPOINTS.
+app.use('/api/top-coffees', topCoffeesRouter);
 
 // Fully-admin routers: every route is privileged, so gate the whole mount.
 app.use('/api/bakery-products', requireAdmin, bakeryProductsRouter);

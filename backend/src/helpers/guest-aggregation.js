@@ -38,6 +38,10 @@ import db from '../db/schema.js';
 // the same metadata to render a guest-only line — a variant no friend ordered still
 // has to be bought. Cycle-level callers that only want kilos simply ignore them.
 //
+// `coffee_id` (= `products.source_coffee_product_id`, the catalogue identity; NULL for an
+// unlinked snapshot) was added for module 22's „Top 5 káv" (`routes/top-coffees.js`),
+// which ranks per CATALOGUE coffee. Additive: every other caller reads named fields.
+//
 // `host_friend_id` is selected but unused by the cycle-level callers: it is the
 // attribution GSO-T9 (rewards/voucher volume credited to the host) needs, and
 // leaving it in this one query keeps T9 from writing a fourth UNION.
@@ -63,7 +67,8 @@ export function guestCycleItems(cycleIds) {
            p.purpose AS purpose,
            p.description1 AS description1,
            p.roast_type AS roast_type,
-           p.variant_label AS variant_label
+           p.variant_label AS variant_label,
+           p.source_coffee_product_id AS coffee_id
     FROM guest_order_items gi
     JOIN guest_orders gord ON gord.id = gi.guest_order_id
     JOIN guest_order_links glink ON glink.id = gord.link_id

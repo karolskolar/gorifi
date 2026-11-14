@@ -30,3 +30,6 @@ export const STANDING_PARKED = 'standing guest link parked (frontend/src/lib/fea
 export const PROFILE_AUTO_OPEN = flag('PROFILE_AUTO_OPEN', false)
 
 export const PROFILE_AUTO_OPEN_PARKED = 'profile modal auto-open parked (frontend/src/lib/features.js, PO 2026-10-07)'
+
+/** Module 22's „Nové" badge on the drawer's „Top 5 káv" row (on until the PO retires it). */
+export const TOP_COFFEES_NEW_BADGE = flag('TOP_COFFEES_NEW_BADGE', true)

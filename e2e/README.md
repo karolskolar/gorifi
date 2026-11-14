@@ -296,7 +296,7 @@ public-flow smoke tests and the admin login/guard/logout UI flow.
   deleted. It pins the state VECTOR, keys, labels and the `when` line instead, on TWO
   fixtures one step apart (`ready` and `arrived`) so a fixed index cannot satisfy both.
 - `tests/portal-shell.spec.js` — PI-T1 / 18 §UC-PI-001, §UC-PI-002, §UC-PI-019 items 1, 2,
-  15: the module-18 SHELL. The four friend routes on one session component (`meta.view`,
+  15: the module-18 SHELL. The ~~four~~ five friend routes (module 22 added `/top-kav`) on one session component (`meta.view`,
   no auth guard — anonymous keeps its URL and shows the login card), the session boundary
   across a friend switch, `lib/portal-state.js resolveLanding()` both as a module and wired
   to the real payload through a `page.route` stub, `lib/dates.js`, the one-home source pins

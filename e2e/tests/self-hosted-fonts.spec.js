@@ -626,6 +626,8 @@ test.describe('No public route fetches a third-party subresource', () => {
     '/moje-objednavky': [GIS_HOST, GIS_IFRAME_HOST],
     '/zostatok': [GIS_HOST, GIS_IFRAME_HOST],
     '/ako-to-funguje': [GIS_HOST, GIS_IFRAME_HOST],
+    // Module 22 (TC-T3): the fifth friend view, same component, same allowance.
+    '/top-kav': [GIS_HOST, GIS_IFRAME_HOST],
     '/invite/:code': [GIS_HOST],
     // ⚠ GA-T8: the invite screen's Google block lives in the `form` state, which
     // only a VALID code reaches — so the route is swept in BOTH states, and only
@@ -664,6 +666,7 @@ test.describe('No public route fetches a third-party subresource', () => {
       { label: '/moje-objednavky', url: '/moje-objednavky' },
       { label: '/zostatok', url: '/zostatok' },
       { label: '/ako-to-funguje', url: '/ako-to-funguje' },
+      { label: '/top-kav', url: '/top-kav' },
       { label: '/invite/:code', url: `/invite/RDDS6-${uniq}` },
       { label: '/invite/:code (valid)', url: `/invite/${inviteCode}` },
       // `/admin` (GA-T10, §UC-GA-011): visited ANONYMOUSLY, which is the state that

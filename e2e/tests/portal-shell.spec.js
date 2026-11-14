@@ -11,7 +11,7 @@ import { makeAdmin } from '../helpers/admin.js'
 import { importClosure } from '../helpers/vocabulary.js'
 
 // PI-T1 — module 18 (portal information architecture), 18 §UC-PI-001 /
-// §UC-PI-002 / §UC-PI-019 items 1, 2, 15. The SHELL: four routes on one session,
+// §UC-PI-002 / §UC-PI-019 items 1, 2, 15. The SHELL: ~~four~~ five routes (module 22 added `/top-kav`) on one session,
 // the landing-state resolver, the short-date library, the friend cycles payload
 // extension, and the „portal is ready" marker ~30 spec files now gate on.
 //
@@ -159,28 +159,30 @@ test.describe('PI-T1 · 18 §UC-PI-019 item 1 — the „portal is ready" marker
 })
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 2. §UC-PI-001 — four routes, one session component, no auth guard
+// 2. §UC-PI-001 — ~~four~~ five routes (module 22), one session component, no auth guard
 // ═════════════════════════════════════════════════════════════════════════════
-test.describe('PI-T1 · 18 §UC-PI-001 — the four routes and the session boundary', () => {
+// ⚠ ~~four~~ FIVE since module 22 (TC-T3): `/top-kav` → `top` joins on the same terms.
+test.describe('PI-T1 · 18 §UC-PI-001 — the five routes and the session boundary', () => {
   const VIEWS = [
     ['/', 'shop'],
     ['/moje-objednavky', 'history'],
     ['/zostatok', 'balance'],
     ['/ako-to-funguje', 'explainer'],
+    ['/top-kav', 'top'],
   ]
 
-  test('each of the four paths renders the session with its own `meta.view`', async ({ page }) => {
+  test('each of the five paths renders the session with its own `meta.view`', async ({ page }) => {
     const friend = await makeFriend('Views')
     await signIn(page, friend)
     for (const [path, view] of VIEWS) {
       await page.goto(path)
       await expectLanding(page)
-      // ⚠ Asserted per path, and the four values are DISTINCT — a component that
+      // ⚠ Asserted per path, and the five values are DISTINCT — a component that
       // ignored `meta.view` and hardcoded one string would satisfy exactly one row.
       await expect(page.getByTestId(LANDING)).toHaveAttribute('data-view', view)
       expect(new URL(page.url()).pathname, 'the route is not rewritten').toBe(path)
     }
-    expect(new Set(VIEWS.map(([, v]) => v)).size, 'the four views are four values').toBe(4)
+    expect(new Set(VIEWS.map(([, v]) => v)).size, 'the five views are five values').toBe(5)
   })
 
   test('anonymous ⇒ the LOGIN state on the same URL, never a redirect to `/`', async ({ page }) => {
@@ -207,9 +209,9 @@ test.describe('PI-T1 · 18 §UC-PI-001 — the four routes and the session bound
     expect(await page.evaluate(() => localStorage.getItem('gorifi_friend_auth'))).toBeNull()
   })
 
-  test('the session is ONE instance across the four views — the drawer-era boundary holds', async ({ page }) => {
-    // The four views share `FriendPortalSession.vue`, so a friend switch must
-    // still destroy everything. Friend A walks all four views, logs out, friend B
+  test('the session is ONE instance across the five views — the drawer-era boundary holds', async ({ page }) => {
+    // The ~~four~~ five views (module 22 added `top`) share `FriendPortalSession.vue`, so a friend switch must
+    // still destroy everything. Friend A walks all five views (the `VIEWS` table), logs out, friend B
     // signs in: B must see the portal and NOTHING of A's identity (the six-leak
     // class this component exists to prevent — `portal-session-boundary.spec.js`).
     const a = await makeFriend('Alfa')
@@ -222,8 +224,9 @@ test.describe('PI-T1 · 18 §UC-PI-001 — the four routes and the session bound
       await page.goto(path)
       await expectLanding(page)
     }
-    // ⚠ Back to `/` first: the loop above ends on `/ako-to-funguje`, and §UC-PI-003
-    // puts a BACK CHEVRON there instead of the hamburger — so there is no menu to
+    // ⚠ Back to `/` first: ~~the loop above ends on `/ako-to-funguje`~~ (it ends on
+    // `/top-kav` since module 22; the explainer is the one before it), and §UC-PI-003
+    // puts a BACK CHEVRON on the explainer instead of the hamburger — so there is no menu to
     // open in the explainer view, by design.
     await page.goto('/')
     await expectLanding(page)
@@ -668,7 +671,7 @@ test.describe('PI-T1 · one home — no second copy of module 17, no state in th
       .not.toContain('localStorage')
   })
 
-  test('the four routes all mount `FriendPortal.vue`, each with its own `meta.view`', () => {
+  test('the five routes all mount `FriendPortal.vue`, each with its own `meta.view`', () => {
     const src = read('router.js')
     const entries = [...src.matchAll(/path: '([^']+)'[\s\S]{0,400}?meta: \{ view: '([^']+)' \}/g)]
       .map((m) => [m[1], m[2]])
@@ -677,9 +680,10 @@ test.describe('PI-T1 · one home — no second copy of module 17, no state in th
       ['/moje-objednavky', 'history'],
       ['/zostatok', 'balance'],
       ['/ako-to-funguje', 'explainer'],
+      ['/top-kav', 'top'], // module 22 (TC-T3)
     ])
     // ⚠ `/cycle/:cycleId` is the DEEP LINK (§UC-PI-018), a standalone screen — it
-    // must NOT acquire a `meta.view` and become a fifth portal view. Read as the
+    // must NOT acquire a `meta.view` and become a ~~fifth~~ sixth portal view (module 22's `/top-kav` is the fifth). Read as the
     // text of its own route entry, up to the closing brace.
     const deepLink = src.slice(src.indexOf("path: '/cycle/:cycleId'"))
     expect(deepLink.startsWith("path: '/cycle/:cycleId'"), 'the deep-link route exists').toBe(true)
