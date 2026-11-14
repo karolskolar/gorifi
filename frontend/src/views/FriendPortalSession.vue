@@ -294,6 +294,26 @@ const profileWhatsappOriginal = ref(false)
 // value the friend never touched off the wire — so „never chosen" stays NULL.
 const profileCupGrams = ref(cupGramsOf(null))
 const profileCupGramsOriginal = ref(cupGramsOf(null))
+// 23 §UC-MS-006 item 6 — the dose is the ONE field here that is not contact data, and it
+// is optional. Without this, „Mobil *" (required since PI-T10) kept „Uložiť" disabled for
+// every friend with no phone on file — half the circle — so the setting could not be
+// saved at all. A save whose ONLY change is the dose passes with the phone still blank:
+// the PATCH never mentions the phone then, and the server leaves an absent key alone.
+// Touch any other field and the phone is required again, exactly as before.
+const profileNameOriginal = ref('')
+const profileDoseOnly = computed(() =>
+  profileCupGrams.value !== profileCupGramsOriginal.value
+  && profileName.value.trim() === profileNameOriginal.value.trim()
+  && profilePhone.value.trim() === profilePhoneOriginal.value.trim()
+  && profileEmail.value.trim() === profileEmailOriginal.value.trim()
+  && profilePacketaAddress.value.trim() === profilePacketaOriginal.value.trim()
+  && profileWhatsapp.value === profileWhatsappOriginal.value
+)
+// The ONE answer to „may this form be saved?" — the button's `disabled` and the JS
+// guard in `saveProfile` both read it (a dispatched click ignores `disabled`).
+const profileCanSave = computed(() =>
+  !!profileName.value.trim() && (!!profilePhone.value.trim() || profileDoseOnly.value)
+)
 const profileSaving = ref(false)
 const profileError = ref('')
 
@@ -2097,6 +2117,7 @@ function openProfileModal() {
   // the reason `error` is not reused here (RD-FL-8a item 4).
   profileError.value = ''
   profileName.value = props.friendName || ''
+  profileNameOriginal.value = profileName.value
   profilePacketaAddress.value = props.friend?.packeta_address || ''
   // UC-FC-009: seeded per OPEN, from THIS session's hydrated friend — the
   // session-boundary rule (nothing may survive from a previous friend's edit).
@@ -2147,7 +2168,9 @@ async function saveProfile() {
   // can also be submitted from the keyboard, so both required fields are re-checked
   // here. Mobil joined `name` with PI-T10; the SERVER refuses a blank phone too
   // (400 `{field:'phone'}`), which is the rule this guard only mirrors.
-  if (!profileName.value.trim() || !profilePhone.value.trim()) return
+  // 23 §UC-MS-006 item 6: `profileCanSave` adds the one exception — a dose-only save
+  // on a friend with no phone on file, whose PATCH does not mention the phone.
+  if (!profileCanSave.value) return
 
   profileSaving.value = true
   // A retry must not leave the previous attempt's banner standing (RD-FL-3).
@@ -3346,7 +3369,8 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
       <!-- ⚠ REQUIRED since PI-T10 (§UC-PI-015 row 3): the star is not decoration —
            `PATCH /friends/:id/profile` answers 400 `{field:'phone'}` on a blank phone
            (this route only; the admin PATCH may still clear one), and „Uložiť" is
-           disabled while it is empty. `type="tel"` is new too. -->
+           disabled while it is empty — except for a save that changes ONLY the dose per
+           cup (`profileCanSave`, 23 §UC-MS-006 item 6). `type="tel"` is new too. -->
       <label class="field-lbl" for="pp-profile-phone">Mobil *</label>
       <input
         id="pp-profile-phone"
@@ -3748,7 +3772,7 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
       <button
         type="button"
         class="btn accent"
-        :disabled="!profileName.trim() || !profilePhone.trim() || profileSaving"
+        :disabled="!profileCanSave || profileSaving"
         @click="saveProfile"
       >
         {{ profileSaving ? 'Ukladám...' : 'Uložiť' }}

@@ -210,3 +210,44 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
 
 - The copy („Káva na jednu šálku", the help line, „Zmeniť gramáž") is a draft until confirmed.
 - 18 g as the default: say so if 15 g (or another dose) fits the circle better — one line.
+
+## MS-T7a / a dose-only save needs no phone (`task/cup-grams`, 2026-11-14)
+
+### 17. The bug the PO found on staging, and why no test saw it
+
+- **Report:** „Ak mením počet gramov, tak sa mi neaktivuje tlačidlo uložiť." The stepper worked,
+  „Uložiť" stayed disabled, the setting could not be stored.
+- **Cause:** not the new row. „Mobil *" is REQUIRED since PI-T10 (18 §UC-PI-015 row 3) and the
+  button was `!name || !phone || saving`. A friend with no phone on file therefore cannot save
+  ANYTHING in the modal until they type one — acceptable for contact edits, fatal for an
+  optional setting. **Measured:** staging 31 of 32 active friends have no phone, PRODUCTION
+  **44 of 87**. Half the circle would have met a dead button.
+- **Why MS-T7's 58 tests were green:** every fixture friend is created WITH a phone
+  (`ensureUiFriend()` → `'0900 000 232'`) — and that is the house rule (CLAUDE.md, the PI-T10
+  fixture fact), because a phone-less fixture cannot save the form. The rule that keeps
+  fixtures saveable is exactly what hid the population that cannot save. ⚠ A new field in the
+  profile modal needs ONE test with a phone-less friend, or it is tested only for the half of
+  the circle that never has the problem.
+- **Fix (the narrow one):** `profileDoseOnly` = the dose differs from the open-time value AND
+  name / Mobil / E-mail / Packeta / the WhatsApp box all equal theirs; `profileCanSave` =
+  `name && (phone || profileDoseOnly)`. The button's `disabled` and `saveProfile()`'s guard
+  read that ONE computed. The payload is then `{ name, cup_grams }` — the phone key is absent,
+  and the route's `phone !== undefined && !phone` 400 fires only on a PRESENT key, so the
+  backend is untouched. Rejected: dropping the required phone (the PO's PI-T10 rule, and the
+  WhatsApp module wants the number) and „type a phone first" (leaves the feature dead for 44
+  people who were asked for nothing).
+- ⚠ **The exception is deliberately not „any optional field"**: Packeta or the WhatsApp box
+  changed beside the dose ⇒ Mobil is required again. Widening it is a PO call (it would be the
+  end of §UC-PI-015 row 3 in practice), not a refactor.
+- **Test:** `my-stats.spec.js` §3e „a friend with NO phone on file can save the dose" — the
+  ADMIN PATCH clears the phone (the only route that may), restored in `finally`; asserts
+  disabled at open (non-vacuity), enabled after one stepper click, disabled again with a
+  Packeta or a name edit beside it and when the dose returns to its open-time value, the wire
+  body `[{ name, cup_grams: 17 }]`, the recount, and that the row still has no phone. ⚠ The
+  fixture friend is SHARED by the describe and an earlier test leaves a Packeta address on it:
+  „back to what it was" must be the field's open-time `inputValue()`, never a typed `''` (the
+  first draft reddened on exactly that — the test, not the product).
+- **Verification:** `my-stats`, `portal-profile-modal`, `whatsapp-schema`, one worker: **124
+  passed, 11 skipped** (the PARKED auto-open tests), files reconciled. The pre-fix code was not
+  re-built to watch the new test go red; by construction its first `toBeEnabled()` cannot pass
+  on `!phone ⇒ disabled`. Full suite NOT run.

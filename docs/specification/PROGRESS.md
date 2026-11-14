@@ -506,11 +506,17 @@ a stronger model (money paths, state machines, dense pin surfaces); untagged row
 - [x] MS-T5  `docs/specification/23-my-stats.md` + `docs/learnings/17-my-stats.md` + CLAUDE.md table row + two one-line rules + the loader claim rewritten in every copy (CLAUDE.md module-22 rule, 22 §API + §Homes, learnings 16 header) + 18 §UC-PI-004 item 2 struck → 23 §UC-MS-001 item 2 + these rows — `23 §Tasks`
 - [x] MS-T6  PO look on staging → **confirmed 2026-11-14** („OK, je to v poriadku, nasaď to na produkciu"): merged `--no-ff` into main, deployed to production. Still open: when to retire `MY_STATS_NEW_BADGE` (learnings 17 §11)
 - [x] MS-T7  The friend's own dose per cup (`23 §UC-MS-006`, M9 — ⚠ supersedes the header's „no schema change, no write route" for this ONE column): `friends.cup_grams INTEGER` (NULL = never chosen, no back-fill), `helpers/my-stats.js` `CUP_GRAMS_MIN/MAX` + `parseCupGrams`, ONE writer `PATCH /friends/:id/profile` (400 `{field:'cup_grams'}` before any write), display lib `DEFAULT_CUP_GRAMS = 18` / `cupGramsOf` / `cupsEstimate(grams, cupGrams)` (~~`CUP_GRAMS`~~), profile `NeoStepper` row (delta rule), the card's `cupGrams` prop + „Zmeniť gramáž", `my-stats.spec.js` §1/§2/§3e + `portal-profile-modal` `.field-help` 6 → 7 — learnings 17 §12–16
+- [x] MS-T7a A dose-only profile save needs no phone (`23 §UC-MS-006` item 6 — PO bug report on staging 2026-11-14: „Uložiť" stayed disabled; 44 of 87 production friends have no phone): `FriendPortalSession.vue profileDoseOnly` / `profileCanSave` (button + JS guard), payload `{name, cup_grams}`, no backend change; `my-stats.spec.js` §3e phone-less test — learnings 17 §17
 - [ ] MS-T8  PO look on staging (dose per cup) → merge `--no-ff`, production
 
 
 ## Log
 
+- 2026-11-14 · MS-T7a · (this commit, branch `task/cup-grams`) · no PR (project convention) · **„Uložiť" stayed disabled
+  when only the dose changed** (PO on staging). Cause: the required „Mobil *" (PI-T10) — 44 of 87 production friends
+  have no phone, and no fixture did. Fix: a dose-only save passes without a phone (`profileCanSave`); any other edit
+  still requires it. Gate: `my-stats` (59), `portal-profile-modal`, `whatsapp-schema`, one worker — **124 passed,
+  11 skipped** (PARKED auto-open), files reconciled; full suite NOT run. Redeployed to STAGING (frontend).
 - 2026-11-14 · MS-T7 · (this commit, branch `task/cup-grams`) · no PR (project convention) · **„Odhad šálok" from the
   friend's own dose.** Optional profile setting „Káva na jednu šálku" (5–30 g, default 18 g kept), `friends.cup_grams`,
   one writer (the profile PATCH), the card recomputes from a prop. Gate: `my-stats.spec.js` **58 passed** + 11

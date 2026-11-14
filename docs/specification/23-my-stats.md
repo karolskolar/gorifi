@@ -208,6 +208,16 @@ plain `node`):
    so saving another field never turns „never chosen" into a stored 18.
 5. **Card.** „Zmeniť gramáž" opens the profile modal (a click — not a self-raising overlay, so
    18 §UC-PI-015's mount/term counts are unchanged) and scrolls the row into view.
+6. **A dose-only save needs no phone** (PO bug report on staging, 2026-11-14 — MS-T7a). „Mobil *"
+   is required by 18 §UC-PI-015 row 3, which kept „Uložiť" disabled for every friend with no
+   phone on file (44 of 87 active on production) — so the OPTIONAL dose could not be saved by
+   half the circle. The ONE exception: when the dose is the only thing that differs from the
+   values the modal opened with (name, Mobil, E-mail, Packeta and the WhatsApp box all
+   unchanged), „Uložiť" is enabled with Mobil still blank and the PATCH is `{ name, cup_grams }`
+   — no `phone` key, so the server's blank-phone 400 (which fires only on a PRESENT key) does
+   not apply and no backend change exists. Any other edit beside it makes Mobil required
+   again. `FriendPortalSession.vue profileCanSave` is the ONE answer; the button's `disabled`
+   and `saveProfile()`'s JS guard both read it.
 
 ## States shared by tabs 2 and 3
 
@@ -232,6 +242,7 @@ render inside `data-user-copy`.
 
 - MS-T1 the pure helper + §1 tests · MS-T2 the route + §2 tests · MS-T3 the view, the
   session wiring, the drawer row · MS-T4 UI e2e + the moved pins · MS-T5 docs.
+- MS-T7a the dose-only save without a phone (UC-MS-006 item 6)
 - MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the
   card's prop + „Zmeniť gramáž", §1/§2/§3e tests, `portal-profile-modal`'s `.field-help` count 6 → 7.
 

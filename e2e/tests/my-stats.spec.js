@@ -1772,6 +1772,82 @@ test.describe('§3e the friend\'s own dose per cup (UC-MS-006)', () => {
     await expect(cups(page)).toContainText('pri 18 g kávy na šálku')
   })
 
+  // ⚠ REGRESSION (PO on staging, 2026-11-14: „ak mením počet gramov, neaktivuje sa mi tlačidlo
+  // uložiť"). „Mobil *" is required since PI-T10, so „Uložiť" stayed disabled for a friend with
+  // no phone on file — 44 of 87 on production — and the OPTIONAL dose could not be saved at
+  // all. Every other test here uses a fixture WITH a phone, which is how it shipped to staging.
+  test('⚠ a friend with NO phone on file can save the dose — the dose alone; any other edit asks for the phone again', async ({ page }) => {
+    const friend = await signInStats(page)
+    await setDose(friend, null)
+    const phoneOf = async () => {
+      const res = await UI.ctx.get(`/api/friends/${friend.id}/profile`, { headers: { Authorization: `Bearer ${friend.token}` } })
+      expect(res.status()).toBe(200)
+      return (await res.json()).phone
+    }
+    const fixturePhone = await phoneOf()
+    expect(fixturePhone, 'fixture precondition').toBeTruthy()
+    // Only the ADMIN route can clear a phone (the friend's own PATCH 400s a blank one).
+    expect((await uiAdmin(`/api/friends/${friend.id}`, { method: 'patch', data: { phone: null } })).status(), 'admin clears the phone').toBe(200)
+    try {
+      expect(await phoneOf(), 'the friend has no phone on file').toBeFalsy()
+      await mockStats(page, MOCK)
+      const patches = watchPatches(page)
+      await openStats(page, '?tab=v-case')
+      await page.getByTestId('stats-cups-edit').click()
+      const dialog = profile(page)
+      const save = dialog.getByRole('button', { name: 'Uložiť', exact: true })
+      const val = dialog.getByTestId('profile-cup-val')
+      const packeta = dialog.locator('#pp-profile-packeta')
+      const name = dialog.locator('#pp-profile-name')
+      await expect(dialog.getByLabel('Mobil *')).toHaveValue('')
+      await expect(val).toHaveText('18')
+      // PI-T10's rule stands while nothing but the phone is missing…
+      await expect(save, 'no phone, nothing changed').toBeDisabled()
+      // …and a dispatched click on the disabled button reaches the JS guard, not the wire.
+      await save.dispatchEvent('click')
+
+      // The dose changes ⇒ the form can be saved.
+      await dialog.getByTestId('profile-cup-dec').click()
+      await expect(val).toHaveText('17')
+      await expect(save, 'a dose-only change').toBeEnabled()
+
+      // Any OTHER edit beside it is a profile edit again, and the phone is required for it.
+      // (The friend is shared: an earlier test may have left a Packeta address on the row, so
+      // „back to what it was" is the OPEN-TIME value, never a typed ''.)
+      const packetaWas = await packeta.inputValue()
+      await packeta.fill(`${packetaWas} x`)
+      await expect(save, 'dose + Packeta').toBeDisabled()
+      await packeta.fill(packetaWas)
+      await expect(save).toBeEnabled()
+      await name.fill(`${friend.name} x`)
+      await expect(save, 'dose + name').toBeDisabled()
+      await save.dispatchEvent('click')
+      await name.fill(friend.name)
+      await expect(save).toBeEnabled()
+      // Back at the open-time dose ⇒ nothing to save without a phone.
+      await dialog.getByTestId('profile-cup-inc').click()
+      await expect(val).toHaveText('18')
+      await expect(save, 'the dose is back where it was').toBeDisabled()
+      await dialog.getByTestId('profile-cup-dec').click()
+      await expect(val).toHaveText('17')
+      expect(patches, 'nothing went out while refused').toEqual([])
+
+      await save.click()
+      await expect(dialog).toHaveCount(0)
+      // 4150 / 17 = 244.1
+      await expect(cups(page)).toContainText('≈ 240')
+      await expect(cups(page)).toContainText('pri 17 g kávy na šálku')
+      // The PATCH does not mention the phone, so the server's blank-phone 400 never fires.
+      expect(patches, JSON.stringify(patches)).toEqual([{ name: friend.name, cup_grams: 17 }])
+      expect(await storedDose(friend), 'the row').toBe(17)
+      expect(await phoneOf(), 'still no phone — the save invented none').toBeFalsy()
+    } finally {
+      // The friend is shared by this describe's later tests, which need a saveable form.
+      await uiAdmin(`/api/friends/${friend.id}`, { method: 'patch', data: { phone: fixturePhone } })
+      await setDose(friend, null)
+    }
+  })
+
   test.describe('320 px', () => {
     test.use({ viewport: { width: 320, height: 800 } })
 

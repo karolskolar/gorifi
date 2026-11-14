@@ -935,7 +935,7 @@ login; no uid.
 |---|---|---|---|---|---|
 | 1 | **Login** | read-only `div.copyrow > div.val` (`data-testid="profile-username"`, `aria-labelledby`), rendered only when `friend.username` exists | — | — | **„Meno, ktorým sa prihlasujete. Nemení sa.“** (resolved conflict 4) |
 | 2 | **Meno a priezvisko *** | `input.inp#pp-profile-name` | yes (trimmed non-empty; Uložiť disabled otherwise — shipped) | 120 (`MAX_NAME_LENGTH`) | **„Celé meno. Uvádza sa na zásielke pri doručení Packetou a vidí ho správca aj kolegovia.“** (unchanged) |
-| 3 | **Mobil *** | `input.inp#pp-profile-phone`, `type="tel"`, placeholder `+421 900 000 000` | **yes — NEW** (trimmed non-empty; Uložiť disabled otherwise) | 32 | **„Pre koordináciu objednávky a odovzdanie.“** |
+| 3 | **Mobil *** | `input.inp#pp-profile-phone`, `type="tel"`, placeholder `+421 900 000 000` | **yes — NEW** (trimmed non-empty; Uložiť disabled otherwise — ⚠ ONE exception since 2026-11-14: a save that changes ONLY „Káva na jednu šálku", 23 §UC-MS-006 item 6) | 32 | **„Pre koordináciu objednávky a odovzdanie.“** |
 | — | *(module 21 inserts the WhatsApp opt-in `NeoCheckbox` row HERE, directly under Mobil — seam; nothing rendered by this module)* | | | | |
 | 4 | **E-mail** | `input.inp#pp-profile-email`, `type="email"`, no placeholder | no | 160 | **„Voliteľné. Packeta naň posiela informácie o zásielke; slúži aj na obnovenie prístupu.“** |
 | 5 | **Adresa Packeta výdajného miesta** | `input.inp#pp-profile-packeta`, placeholder `napr. Z-BOX Hlavná 15, Bratislava` | no | ~~— (no server bound today; `OPEN:` add 160)~~ **160 — RESOLVED (PO 2026-09-19) and SHIPPED by PI-T10** | **„Predvolená adresa pre doručenie Packetou (voliteľné).“** |
@@ -959,7 +959,7 @@ requirement: `getByTestId('profile-uid')` count 0, the text „Jedinečné ID“
   an empty name stays the disabled button; ⚠ do not echo that server string into
   `FriendPortalSession.vue`.
 - A friend whose stored `phone` is empty can open the modal and see „Mobil *“ empty;
-  Uložiť is disabled until they fill it. ~~`OPEN:` auto-open the profile modal on login for
+  Uložiť is disabled until they fill it (⚠ except for a dose-only save, 23 §UC-MS-006 item 6). ~~`OPEN:` auto-open the profile modal on login for
   friends without a phone — default **no**.~~ **RESOLVED (PO 2026-09-19): YES, and SHIPPED
   by PI-T10.** The rule as built:
   - **The trigger is a LOGIN, not a session mount.** `beginSession({freshLogin:true})` is
@@ -1025,7 +1025,7 @@ requirement: `getByTestId('profile-uid')` count 0, the text „Jedinečné ID“
 
 **Acceptance criteria:** labels resolve via `getByLabel('Login')` (read-only value),
 `'Meno a priezvisko *'`, `'Mobil *'`, `'E-mail'`, `'Adresa Packeta výdajného miesta'`;
-`maxlength` 120/32/160 present; blank Mobil ⇒ Uložiť disabled; API `PATCH {phone: ''}` ⇒
+`maxlength` 120/32/160 present; blank Mobil ⇒ Uložiť disabled (⚠ except a dose-only save, 23 §UC-MS-006 item 6); API `PATCH {phone: ''}` ⇒
 400 field `phone`; saving a new name updates the drawer header immediately and rewrites
 `localStorage.gorifi_friend_auth.friendName` (shipped side-effect); the grep guard test
 stays green.
@@ -1455,7 +1455,7 @@ module 15 present or absent — they just have two more props to forward when it
 - **Debt banner on landing** = YES; zero/positive balance only under Zostatok a platby.
 - **Closed state** = modal once per closed period, then the yellow slim banner.
 - **Explainer back-fill** = NO back-fill: EVERY existing friend sees the explainer once at their next login (dismissible with „Už mi to neukazovať“).
-- **Profile modal auto-open** = YES for friends with empty `phone`, until Mobil is filled (Uložiť disabled meanwhile).
+- **Profile modal auto-open** = YES for friends with empty `phone`, until Mobil is filled (Uložiť disabled meanwhile — ⚠ except a dose-only save, 23 §UC-MS-006 item 6).
 - **History „Otvoriť“ link** = NO (read-only surface).
 - **Balance copy** = keep „po zaplatení sa zostatok vyrovná do 1–2 dní“.
 - **„člen od {rok}“** = omitted. **WhatsApp mention in explainer phase 2** = keep.

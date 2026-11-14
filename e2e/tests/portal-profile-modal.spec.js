@@ -62,7 +62,9 @@ const admin = makeAdmin({
 /**
  * ⚠ 18 §UC-PI-015 (PI-T10) — the fixture phone, and it is not decoration.
  *
- * „Mobil *" is REQUIRED from this row on: „Uložiť" is disabled while it is blank, and
+ * „Mobil *" is REQUIRED from this row on: „Uložiť" is disabled while it is blank (⚠ ONE
+ * exception since 2026-11-14 — a save that changes ONLY the dose per cup, 23 §UC-MS-006
+ * item 6, pinned in `my-stats.spec.js` §3e), and
  * the profile modal AUTO-OPENS on a login for a friend whose stored phone is empty.
  * Every fixture below that saves the form, or that wants a quiet screen, therefore
  * provisions a phone. The tests that need an EMPTY one say so at the site and create

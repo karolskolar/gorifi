@@ -316,7 +316,7 @@ append the full write-up to the matching learnings file and add at most one line
   friends a spec is most likely to reach for. `E2ETester` is explainer-pre-stamped, so a legacy card login as
   that friend (e.g. `magic-link.spec.js`) meets the auto-open; nothing is red today, which is why the rule and
   not the gate is what has to say so. A required field also reaches RESTORE-based specs, for a different reason:
-  „Uložiť" is disabled on a phone-less friend. The AUTO-OPEN population is the CARD-login files, not the ~32
+  „Uložiť" is disabled on a phone-less friend (⚠ ONE exception: a save that changes ONLY the dose, `profileCanSave`, 23 §UC-MS-006 item 6 — learnings 17 §17). The AUTO-OPEN population is the CARD-login files, not the ~32
   localStorage ones — the trigger is `entry.freshLogin`. Carried in `portal-profile-modal` (`FIXTURE_PHONE`),
   `friends-consolidation` (`makeFriendWithSession`), `google-auth` (`GA_FIXTURE_PHONE`), `portal-appbar` and
   `portal-session-boundary` (`nextBoundaryPhone()`, unique per friend — it is a swept field value there).
