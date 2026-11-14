@@ -64,7 +64,8 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
 - Weight is PHYSICAL (`analytics.js variantToKg`), capsules and brew bags included — not
   the tier `volumeKg()`, which zeroes them. A friend who buys capsules bought coffee.
 - Money is `orders.total` once per order (goods only); the Packeta fee is reported in its
-  own sentence, never inside „Spolu za kávu" — the footnote says so.
+  own sentence, never inside ~~„Spolu za kávu"~~ the card's money (the hero's sum since
+  MS-T9, §18) — the footnote says so.
 - `rounds_count` starts at the friend's FIRST ordered round. Without that, a friend who
   joined in June reads „3 z 8" and looks like they skipped five orders they could not
   have made.
@@ -176,7 +177,7 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
   is `routes/friends.js`, and `routes/my-stats.js` never mentions it.
 - The value reaches the card as a PROP (`:cup-grams="props.friend?.cup_grams ?? undefined"`), not
   through the stats payload: the friend object is already hydrated, `FriendPortal.vue
-  onProfileSaved` already merges the PATCH answer, and the 15-key payload pin stays closed. The
+  onProfileSaved` already merges the PATCH answer, and the ~~15-key~~ payload pin stays closed (16 keys since MS-T9, §19). The
   e2e counts stats requests around a save: exactly one.
 
 ### 14. Traps
@@ -251,3 +252,74 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
   passed, 11 skipped** (the PARKED auto-open tests), files reconciled. The pre-fix code was not
   re-built to watch the new test go red; by construction its first `toBeEnabled()` cannot pass
   on `!phone ⇒ disabled`. Full suite NOT run.
+
+## MS-T9 / „Ušetrené oproti e-shopu" + the money in the hero (`task/eshop-saving`, 2026-11-14)
+
+### 18. What the PO asked for, and the one thing to confirm
+
+- **Request:** the top-left tile („Spolu za kávu") becomes „how much this friend saved against
+  the e-shop"; the total money moves up beside the total weight („váha, nejaké lomítko, suma");
+  the other three tiles stay. Rule as given: „všetka káva z Goriffee je v e-shope o 30 %
+  drahšia, na Robovu kávu sa to nevzťahuje".
+- **Formula shipped:** saving = 30 % of what the friend paid for Goriffee coffee (e-shop =
+  paid × 1.30). ⚠ **Open for the PO:** if the truth is „the circle pays 30 % LESS than the
+  e-shop", the e-shop price is paid ÷ 0.7 and the saving ≈ 42.9 % of paid — for 223.27 EUR
+  that is 95.69 EUR instead of 66.98 EUR. That is a change of `eshopSaving()`'s formula, not of
+  `ESHOP_MARKUP_PCT`. The friend margin tiers (30/35/40 %, `helpers/analytics.js`) are a
+  DIFFERENT number — never wire the two together.
+- **Split:** the server publishes the BASE (`goriffee_total`), the display lib owns the
+  percentage. A percentage change is then a frontend-only deploy, and the payload carries a
+  fact („paid for Goriffee coffee") instead of a claim.
+
+### 19. `goriffee_total` — what is in it
+
+- Summed from LINES (`order_items.price × quantity`, the snapshot — never re-priced from
+  today's catalogue), so the route's lines SELECT gained `oi.price`. `total` is still
+  `orders.total` once per order (M7): two sources on purpose, and nothing asserts
+  `goriffee_total ≤ total` — do not add that assertion, an order total that was ever not the
+  sum of its lines would break it for no user-visible reason.
+- **Which line is Goriffee** = the roastery the „Pražiareň" breakdown already resolves
+  (catalogue row → the line's product roastery → the `'Goriffee'` default), matched by
+  `isGoriffee()` — trimmed, case-insensitive, EXACT. ⚠ The breakdown itself keeps roastery
+  names AS WRITTEN (a product stored as `goriffee` is its own entry there, pre-existing);
+  only the money rule folds case. The first draft of the test asserted the breakdown's name
+  list and reddened on exactly that — the test, not the product.
+- Only WEIGHING lines count: a `unit` line is priceable but is not coffee, so it is in
+  `total` and not in `goriffee_total`. A roastery-less product falls to the default, i.e.
+  COUNTS as Goriffee — the same answer the breakdown gives.
+- `lineMoney()` returns 0 for a non-number, a non-finite or a non-positive price/quantity —
+  bad data can only under-state the saving, never inflate it.
+- `eshopSaving()` works in whole cents (`Math.round(n × 100) × 30 / 100`), so 223.27 → 66.98
+  with no float tail; pinned with four amounts in §1.
+- The payload is 16 keys; `PAYLOAD_KEYS` in the spec is the closed list.
+
+### 20. The hero: measured, not eyeballed
+
+- First idea (a negative-margin gutter with a `::before` slash and `overflow-x: clip`) was
+  dropped before building: the spec's `expectNoOverflow` reds on any element with
+  `rect.left < -0.5`, which is what a pulled-back row is.
+- Shipped: `.ms-hero-row` (flex, wrap, baseline) = `.ms-hero-w` (weight + the slash) +
+  `.ms-hero-money`. The slash belongs to the weight group so a wrapped money line never
+  starts with it.
+- ⚠ **The first sizes wrapped at every phone width.** With the old hero size
+  (`clamp(48px, 21vw, 88px)`) and money at `clamp(30px, 10vw, 44px)`, „25.15 kg / 940.63
+  EUR" put the money UNDER the weight at 320, 360, 390 and 430 px. Shipped sizes: weight
+  `clamp(40px, 14vw, 68px)`, money `clamp(22px, 7.4vw, 36px)`, 8 px gaps. Re-measured: one
+  line at 320 px for the largest real friend (money's right edge 284 of 285 px — ONE pixel
+  of room, so a bigger font or gap there needs a re-measure) and for typical figures at
+  320/360/390; the HOSTILE mock (123.45 kg / 12 345.67 EUR) wraps after the slash with
+  `scrollWidth == clientWidth`.
+- The hero number is therefore SMALLER than it was on production (68 px cap instead of 88) —
+  the price of two figures on one line; a PO call if the big number is missed.
+- `stats-total` is the SAME testid on a different element (the tile → the hero). It now
+  reads „162.40 EUR" split over two spans — pin it with a `\s*` regex, not an exact string.
+
+### 21. Verification
+
+- `my-stats.spec.js` (63 tests: four new §1 tests — the two guards, the Goriffee-only sum,
+  the resolved roastery, `eshopSaving`; §2 `goriffee_total` on the real route; §3b the hero
+  row, the caption, the tile order + copy, the footnote; the 320 px one-line pin) +
+  `portal-vocabulary.spec.js`, one worker: **99 passed**; after the 320 px pin was added,
+  `my-stats.spec.js` alone again: **63 passed**. Files reconciled. Full suite NOT run.
+- The pre-change build was not re-run against the new tests; the §3b pins name elements
+  (`stats-saving`, `.ms-hero-row`) that did not exist before, so they cannot pass on it.

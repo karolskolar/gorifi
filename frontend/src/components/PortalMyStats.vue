@@ -34,7 +34,8 @@ import { kgLabel } from '@/lib/kg'
 import { fmtDate } from '@/lib/dates'
 import { coffeesLabel, distinctCoffeesWord, ordersLabel, ordersLocativeLabel } from '@/lib/plural'
 import {
-  STATS_TABS, cupGramsOf, cupsEstimate, fmtShare, packsCount, packsLabel, roundShortLabel, roundYear,
+  ESHOP_MARKUP_PCT, STATS_TABS, cupGramsOf, cupsEstimate, eshopSaving, fmtShare, packsCount, packsLabel,
+  roundShortLabel, roundYear,
 } from '@/lib/my-stats'
 
 const props = defineProps({
@@ -112,8 +113,14 @@ function onTabKey(event, index) {
 // „11.95 kg" → „11.95": the hero prints the unit in its own, smaller face. Sliced off
 // `kgLabel()` so the rounding keeps its one home.
 const kgNumber = (grams) => kgLabel(grams).replace(/ kg$/, '')
+// „223.27 EUR" → „223.27", for the same reason: `fmtEur()` keeps the format's one home.
+const eurNumber = (value) => fmtEur(value).replace(/ EUR$/, '')
 
 // ── Tab 1: the totals card ─────────────────────────────────────────────────────
+// „Ušetrené oproti e-shopu" (23 §UC-MS-007): the server publishes what was paid for
+// Goriffee coffee, `eshopSaving()` owns the percentage. Robo is not in the base.
+const saving = computed(() => eshopSaving(stats.value?.goriffee_total))
+
 const ordersSub = computed(() => {
   const s = stats.value
   return s.orders_count >= s.rounds_count ? 'ani jedna vynechaná' : 'od prvej objednávky'
@@ -279,17 +286,30 @@ const streak = computed(() => {
             </div>
 
             <div>
-              <div class="ms-hero" data-testid="stats-kg">
-                <span class="ms-hero-n">{{ kgNumber(stats.grams) }}</span>
-                <span class="ms-hero-u">kg</span>
+              <!-- Weight / money. The „/" belongs to the WEIGHT group, so when the sum
+                   wraps under it on a narrow screen the slash ends the first line and
+                   never starts the second. -->
+              <div class="ms-hero-row">
+                <div class="ms-hero-w">
+                  <div class="ms-hero" data-testid="stats-kg">
+                    <span class="ms-hero-n">{{ kgNumber(stats.grams) }}</span>
+                    <span class="ms-hero-u">kg</span>
+                  </div>
+                  <span class="ms-hero-sep" aria-hidden="true">/</span>
+                </div>
+                <div class="ms-hero ms-hero-money" data-testid="stats-total">
+                  <span class="ms-hero-mn">{{ eurNumber(stats.total) }}</span>
+                  <span class="ms-hero-mu">EUR</span>
+                </div>
               </div>
-              <div class="ms-dim ms-hero-cap">kávy spolu v uzavretých objednávkach</div>
+              <div class="ms-dim ms-hero-cap">kávy a suma za ňu spolu v uzavretých objednávkach</div>
             </div>
 
             <div class="ms-grid">
-              <div class="ms-tile tint" data-testid="stats-total">
-                <div class="ms-tile-l">Spolu za kávu</div>
-                <div class="ms-tile-v">{{ fmtEur(stats.total) }}</div>
+              <div class="ms-tile tint" data-testid="stats-saving">
+                <div class="ms-tile-l">Ušetrené oproti <span class="ms-nb">e-shopu</span></div>
+                <div class="ms-tile-v">{{ fmtEur(saving) }}</div>
+                <div class="ms-tile-s">pri káve Goriffee</div>
               </div>
               <div class="ms-tile tint" data-testid="stats-orders">
                 <div class="ms-tile-l">Objednávky</div>
@@ -308,7 +328,7 @@ const streak = computed(() => {
               </div>
             </div>
 
-            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
+            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti e-shopu, kde je káva Goriffee o {{ ESHOP_MARKUP_PCT }} % drahšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
             <p v-if="packetaNote" class="ms-note" data-testid="stats-packeta">{{ packetaNote }}</p>
           </section>
 
@@ -586,10 +606,23 @@ const streak = computed(() => {
 /* ── the totals card ── */
 /* The number scales with the screen and the unit may drop below it: a three-digit
    weight („123.45 kg") is 303 px wide at 88 px, wider than a 320 px screen's card. */
-.ms-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
-.ms-hero-n { font-family: var(--font-display); font-weight: 900; font-size: clamp(48px, 21vw, 88px); line-height: 0.8; min-width: 0; overflow-wrap: anywhere; }
-.ms-hero-u { font-family: var(--font-display); font-weight: 800; font-size: 36px; line-height: 1; }
+.ms-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+/* Weight / money on one baseline; the sum is the smaller of the two figures. Sized so
+   „25.15 kg / 940.63 EUR" stays on ONE line from 360 px up; longer figures wrap after
+   the slash. */
+.ms-hero-n { font-family: var(--font-display); font-weight: 900; font-size: clamp(40px, 14vw, 68px); line-height: 0.8; min-width: 0; overflow-wrap: anywhere; }
+.ms-hero-u { font-family: var(--font-display); font-weight: 800; font-size: clamp(20px, 6.4vw, 30px); line-height: 1; }
+.ms-hero-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.ms-hero-w { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.ms-hero-sep {
+  font-family: var(--font-display); font-weight: 500; font-size: clamp(22px, 7.4vw, 36px); line-height: 1;
+  opacity: 0.45;
+}
+.ms-hero-money { gap: 5px; }
+.ms-hero-mn { font-family: var(--font-display); font-weight: 900; font-size: clamp(22px, 7.4vw, 36px); line-height: 1; min-width: 0; overflow-wrap: anywhere; }
+.ms-hero-mu { font-family: var(--font-display); font-weight: 800; font-size: clamp(14px, 4.2vw, 20px); line-height: 1; }
 .ms-hero-cap { margin-top: 10px; font-size: 14px; line-height: 1.35; }
+.ms-nb { white-space: nowrap; }
 .ms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .ms-tile {
   min-width: 0;

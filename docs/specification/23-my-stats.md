@@ -7,6 +7,8 @@
 > no write anywhere, **no new route and no new menu row**.
 > ⚠ ~~No schema change, no write anywhere~~ — superseded for ONE column by M9 / UC-MS-006
 > (2026-11-14): `friends.cup_grams`, written by the existing profile PATCH. Still no new route.
+> ⚠ M10 / UC-MS-007 (2026-11-14) changed the first tab's card: the money moved into the hero
+> beside the weight and the top-left tile is „Ušetrené oproti e-shopu". Payload 15 → 16 keys.
 > Out of scope (PO 2026-11-14): any comparison with other friends („porovnanie s ostatnými"
 > — parked, not built), an admin surface, guests, bakery, export, caching, history older
 > than the data (nothing is stored; everything is computed on request).
@@ -30,6 +32,7 @@
 | M7 | **Money = goods only.** `total` sums `orders.total` (never `delivery_fee`); the Packeta fees are reported separately, in one sentence under the card. |
 | M8 | **Guests never count** — these are per-friend figures (CLAUDE.md, guest aggregates). |
 | M9 | **The dose per cup is the friend's own** (PO 2026-11-14, after a member's „niektoré som robil z 15 g"): an optional profile setting „Káva na jednu šálku", a whole number **5–30 g**, stored in `friends.cup_grams`. NULL = never chosen = the default **18 g** (the shipped figure, so nobody's number moved). UC-MS-006. |
+| M10 | **„Ušetrené oproti e-shopu"** (PO 2026-11-14): „všetka káva, ktorú si človek kúpil z Goriffee, je v e-shope o 30 % drahšia. Na Robovu kávu sa to nevzťahuje." So saving = e-shop price − paid = **30 % of what the friend paid for Goriffee coffee**; Robo (and any other roastery) is outside it. The tile takes the top-left place of „Spolu za kávu", and the total money moves into the hero beside the weight („{kg} kg / {sum} EUR"). The other three tiles stay. UC-MS-007. ⚠ Read as stated — „30 % dearer in the e-shop". If the circle price were instead a 30 % DISCOUNT off the e-shop price, the saving would be paid ÷ 0.7 − paid ≈ 43 % of paid; that is a different formula, not a different constant (PO to confirm). |
 
 ## Data rules
 
@@ -61,6 +64,14 @@ All of them live in `backend/src/helpers/my-stats.js computeMyStats()` (PURE, no
 - **Type** = the ranked type's label where the coffee is ranked by module 22, else the
   product's purpose, else „Ostatné". `share` = one decimal of the friend's total grams.
 - **Roastery** = the catalogue row's, else the line's product roastery, else „Goriffee".
+- **`goriffee_total`** (M10) = the sum of the SNAPSHOT `order_items.price × quantity` over the
+  counted orders' WEIGHING lines whose resolved roastery (the rule one line up) is Goriffee
+  (`isGoriffee()`: trimmed, case-insensitive, exact). A weightless line (`unit`, an unknown
+  variant) is not coffee and is not in it; a non-numeric or non-positive price or quantity
+  adds 0 (`lineMoney()`). It is the BASE only — the percentage is the display lib's. It is
+  summed from LINES, so it is not `total` minus something: `total` stays `orders.total`
+  (M7), and for an all-Goriffee friend the two agree only as far as the order totals were
+  ever the sum of their lines.
 - **Circle** = module 22's `rankTopCoffees()` over the same inputs the Top 5 route reads
   (`helpers/top-coffees-data.js loadTopCoffeeInputs()` — ONE loader for both routes), each
   type cut to its `top`, each item closed to `rank, tied, name, note, share, tasted`.
@@ -78,8 +89,8 @@ All of them live in `backend/src/helpers/my-stats.js computeMyStats()` (PURE, no
 - No body, no query parameter, no limiter, `Cache-Control: no-store`.
 - The route only SELECTs: the friend's `orders` and `order_items` scoped by `friend_id`,
   with NO status/type predicate, and no guest table. Which rows count is the helper's.
-- **Payload** (15 keys, closed):
-  `orders_count`, `rounds_count`, `since`, `grams`, `total`, `avg_total`, `avg_grams`,
+- **Payload** (~~15~~ **16** keys, closed — `goriffee_total` joined with M10):
+  `orders_count`, `rounds_count`, `since`, `grams`, `total`, `goriffee_total`, `avg_total`, `avg_grams`,
   `packeta { count, fee_total, fee|null }` (`fee` = the per-order fee when every Packeta
   order paid the same one), `streak { current, longest }`,
   `biggest { cycle_id, name, date, total, grams } | null`,
@@ -97,6 +108,9 @@ plain `node`):
 - `cupsEstimate(grams, cupGrams)` — ~~`grams ÷ 18`~~ `grams ÷ cupGramsOf(cupGrams)`, rounded to tens (to a
   whole cup under ten). `cupGramsOf()` = the friend's dose when it is a whole number in
   `MIN_CUP_GRAMS..MAX_CUP_GRAMS`, else `DEFAULT_CUP_GRAMS` (18) — the default's ONE home (M9).
+- `ESHOP_MARKUP_PCT` (30) + `eshopSaving(goriffeeTotal)` — M10: that percentage OF the base,
+  in whole cents (223.27 → 66.98); anything that is not a positive number saves 0. The
+  percentage's ONE home — the server publishes no saving and no percentage.
 - `roundShortLabel(name, date)` — the bar's label: the month read from the round's NAME
   (Slovak stems, any case form → „Jan" … „Dec"), else the short date `D. M.`.
 - `roundYear(name, date)` — a four-digit year in the name wins, else the date's year.
@@ -116,6 +130,8 @@ plain `node`):
 | The dose per cup: bounds + body parser | `backend/src/helpers/my-stats.js` (`CUP_GRAMS_MIN/MAX`, `parseCupGrams`) — mirrored, pinned EQUAL, in the display lib |
 | The dose per cup: the ONE writer | `backend/src/routes/friends.js` `PATCH /:id/profile` |
 | The dose per cup: the default (18 g) | `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS` — the server stores none |
+| The e-shop comparison: which lines are Goriffee coffee, the base sum | `backend/src/helpers/my-stats.js` (`isGoriffee`, `lineMoney`, `goriffee_total`) |
+| The e-shop comparison: the percentage (30) and the saving | `frontend/src/lib/my-stats.js` (`ESHOP_MARKUP_PCT`, `eshopSaving`) — the server stores none |
 | The whole view (heading, tabs, three panels) | `frontend/src/components/PortalMyStats.vue` |
 | Which tab is open, the history list's state | `frontend/src/views/FriendPortalSession.vue` (module 18's session rule) |
 | Slovak count forms | `frontend/src/lib/plural.js` (`coffeesLabel`, `distinctCoffeesWord`, `ordersLocativeLabel`) |
@@ -145,11 +161,13 @@ plain `node`):
 ## UC-MS-003 — Objednávky
 
 1. With at least one counted order: the card „Moja káva v číslach" — chip „od {date}",
-   the hero „{kg} kg" + „kávy spolu v uzavretých objednávkach", four tiles:
-   „Spolu za kávu" (`fmtEur`), „Objednávky" („N z M" + „ani jedna vynechaná" when N = M,
-   else „od prvej objednávky"), „Balíčky kávy" (M3 + „v prepočte na 250 g"),
-   „Priemerná objednávka" (`fmtEur` + „{kg} na objednávku").
-2. The footnote explains what counts, that sums exclude the Packeta fee and what a pack is.
+   the hero ~~„{kg} kg" + „kávy spolu v uzavretých objednávkach"~~ **„{kg} kg / {sum} EUR" +
+   „kávy a suma za ňu spolu v uzavretých objednávkach" (UC-MS-007)**, four tiles:
+   ~~„Spolu za kávu" (`fmtEur`)~~ **„Ušetrené oproti e-shopu" (UC-MS-007)**, „Objednávky"
+   („N z M" + „ani jedna vynechaná" when N = M, else „od prvej objednávky"), „Balíčky kávy"
+   (M3 + „v prepočte na 250 g"), „Priemerná objednávka" (`fmtEur` + „{kg} na objednávku").
+2. The footnote explains what counts, that sums exclude the Packeta fee, **what the saving
+   is (UC-MS-007 item 4)** and what a pack is.
 3. With Packeta orders, one sentence: „Packeta: {n} × {fee} = {sum} navyše, …" when every
    fee was the same, else „Packeta: {sum} navyše (v {n} objednávkach), …".
 4. Below: „História objednávok" and module 18's history list, unchanged (the session's
@@ -199,7 +217,7 @@ plain `node`):
    30 g', field: 'cup_grams' }`, validated before ANY write of that request. The admin PATCH
    does not write it; no guest or admin surface reads it.
 3. **Read.** It rides the friend object (`GET /:id/profile` and the PATCH answer). The stats
-   payload carries NO dose — the 15-key set is unchanged — so the card takes it as a PROP from
+   payload carries NO dose — the ~~15-key~~ key set is unchanged by it (16 keys since M10) — so the card takes it as a PROP from
    the session's hydrated friend and recomputes on save with no second stats request.
 4. **Profile.** A row „Káva na jednu šálku" after Packeta, before the password fold: a
    `NeoStepper` (floor 5, ceiling 30, both JS-guarded) + „g kávy", help „Podľa tejto gramáže sa
@@ -218,6 +236,32 @@ plain `node`):
    not apply and no backend change exists. Any other edit beside it makes Mobil required
    again. `FriendPortalSession.vue profileCanSave` is the ONE answer; the button's `disabled`
    and `saveProfile()`'s JS guard both read it.
+
+## UC-MS-007 — „Ušetrené oproti e-shopu" and the money in the hero (M10)
+
+1. **Hero.** One row, `.ms-hero-row`: the weight (`data-testid="stats-kg"`, unchanged), a
+   decorative „/" (`aria-hidden`), then the total money (`data-testid="stats-total"` — the
+   testid MOVED here from the old tile): the number and „EUR" as two spans, `fmtEur` with
+   its unit split off, so it is still `total`, two decimals. Caption: „kávy a suma za ňu
+   spolu v uzavretých objednávkach". The money is the smaller of the two figures (the weight
+   stays the hero); the slash rides with the WEIGHT group, so when the row has to wrap, the
+   money goes to the second line whole and no line starts with a slash.
+2. **Width.** One line down to 320 px for ordinary figures (measured: „25.15 kg / 940.63
+   EUR", the largest real friend, ends 1 px inside the card at 320 px). A five-digit weight
+   AND a five-digit sum wrap after the slash; nothing overflows at any width.
+3. **Tile.** Top-left, pink (`.tint`), `data-testid="stats-saving"`: label „Ušetrené oproti
+   e-shopu" („e-shopu" never breaks at its hyphen), value `fmtEur(eshopSaving(goriffee_total))`,
+   sub-line „pri káve Goriffee". A friend with no Goriffee coffee reads „0.00 EUR" — the
+   tile is never hidden, the grid stays 2 × 2. The other three tiles are unchanged.
+4. **Footnote**, one added sentence: „Úspora je rozdiel oproti e-shopu, kde je káva Goriffee
+   o {ESHOP_MARKUP_PCT} % drahšia – káva Robo sa do nej neráta.".
+5. **What it is not.** Not a price lookup — no e-shop price is stored or fetched; it is the
+   PO's flat rule over what the friend paid. Not a comparison between friends (M6 holds).
+   Not a ledger figure. The percentage is one constant in the display lib; the server
+   publishes only the base, so changing the percentage never needs a deploy of the API. The
+   „discount" reading of M10 would be a formula change in the same function.
+6. Copy is a PO draft („Ušetrené oproti e-shopu", „pri káve Goriffee", the caption, the
+   footnote sentence).
 
 ## States shared by tabs 2 and 3
 
@@ -243,6 +287,9 @@ render inside `data-user-copy`.
 - MS-T1 the pure helper + §1 tests · MS-T2 the route + §2 tests · MS-T3 the view, the
   session wiring, the drawer row · MS-T4 UI e2e + the moved pins · MS-T5 docs.
 - MS-T7a the dose-only save without a phone (UC-MS-006 item 6)
+- MS-T9 „Ušetrené oproti e-shopu" + the money in the hero (UC-MS-007): `goriffee_total`
+  (helper + the route's `oi.price`), `ESHOP_MARKUP_PCT` / `eshopSaving`, the card, §1/§2/§3b
+  tests + the 320 px one-line pin.
 - MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the
   card's prop + „Zmeniť gramáž", §1/§2/§3e tests, `portal-profile-modal`'s `.field-help` count 6 → 7.
 

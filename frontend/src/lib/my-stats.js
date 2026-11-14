@@ -40,6 +40,26 @@ export function cupGramsOf(value) {
 }
 
 /**
+ * „Ušetrené oproti e-shopu" (23 §UC-MS-007, PO 2026-11-14): Goriffee coffee costs this
+ * many per cent MORE in the roastery's e-shop than it does here. The ONE home of the
+ * number — the server publishes only the base (`goriffee_total`, what the friend paid
+ * for Goriffee coffee; Robo is not in it).
+ */
+export const ESHOP_MARKUP_PCT = 30
+
+/**
+ * What the friend saved against the e-shop: the e-shop price (`goriffee_total` raised
+ * by `ESHOP_MARKUP_PCT`) minus what they paid — i.e. that percentage OF what they paid.
+ * Computed in whole cents, so „223.27 × 0.3" never meets a float. Anything that is not
+ * a positive number saves nothing.
+ */
+export function eshopSaving(goriffeeTotal) {
+  const n = Number(goriffeeTotal)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.round(Math.round(n * 100) * ESHOP_MARKUP_PCT / 100) / 100
+}
+
+/**
  * Grams → 250 g packs. `exact` is false when the division left a remainder (a 200 g or
  * a 150 g pack), which is what puts the „≈" in front of the count.
  *

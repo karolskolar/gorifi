@@ -36,7 +36,7 @@ const TIMEOUT = 20_000
 
 /** The payload's top-level keys — CLOSED: a new one is a spec change (23 §API). */
 const PAYLOAD_KEYS = [
-  'avg_grams', 'avg_total', 'biggest', 'circle', 'coffees', 'grams', 'orders_count', 'packeta',
+  'avg_grams', 'avg_total', 'biggest', 'circle', 'coffees', 'goriffee_total', 'grams', 'orders_count', 'packeta',
   'roasteries', 'rounds', 'rounds_count', 'since', 'streak', 'total', 'types',
 ]
 
@@ -68,7 +68,7 @@ test.describe('§1 the pure homes of the figures', () => {
     submitted_at: null, created_at: `2026-0${cycleId}-05 09:00:00`, ...over,
   })
   const line = (orderId, over = {}) => ({
-    order_id: orderId, variant: '250g', quantity: 1, coffee_id: null,
+    order_id: orderId, variant: '250g', quantity: 1, price: 10, coffee_id: null,
     product_name: 'Káva', product_purpose: 'Espresso', product_roastery: null, ...over,
   })
   /** `ids` = the rounds (1..n) the friend ordered in; one 250 g line each. */
@@ -117,7 +117,7 @@ test.describe('§1 the pure homes of the figures', () => {
     const s = H.computeMyStats()
     expect(Object.keys(s).sort()).toEqual(PAYLOAD_KEYS)
     expect(s).toEqual({
-      orders_count: 0, rounds_count: 0, since: null, grams: 0, total: 0, avg_total: 0, avg_grams: 0,
+      orders_count: 0, rounds_count: 0, since: null, grams: 0, total: 0, goriffee_total: 0, avg_total: 0, avg_grams: 0,
       packeta: { count: 0, fee_total: 0, fee: null },
       streak: { current: 0, longest: 0 },
       biggest: null, rounds: [],
@@ -172,6 +172,67 @@ test.describe('§1 the pure homes of the figures', () => {
     expect(s.avg_total).toBe(15.15)
     expect(s.avg_grams).toBe(925)
     expect(s.packeta, 'the fee is never inside `total`').toEqual({ count: 1, fee_total: 3.2, fee: 3.2 })
+  })
+
+  test('isGoriffee / lineMoney: the e-shop comparison\'s two guards (UC-MS-007)', () => {
+    for (const name of ['Goriffee', 'goriffee', ' GORIFFEE ']) expect(H.isGoriffee(name), name).toBe(true)
+    for (const name of ['Robo', 'Goriffee & Robo', 'Goriffee2', '', null, undefined, 7, {}]) {
+      expect(H.isGoriffee(name), String(name)).toBe(false)
+    }
+    expect(H.lineMoney(9.5, 2)).toBe(19)
+    for (const [price, quantity] of [['9.5', 2], [9.5, '2'], [NaN, 1], [9.5, NaN], [-1, 2], [9.5, -2], [0, 1], [9.5, 0], [null, 1], [Infinity, 1]]) {
+      expect(H.lineMoney(price, quantity), `${String(price)} × ${String(quantity)}`).toBe(0)
+    }
+  })
+
+  test('goriffee_total: the snapshot price × quantity of Goriffee coffee only — Robo, a weightless line and an uncounted order are not in it', () => {
+    const s = H.computeMyStats({
+      cycles: [cyc(1), cyc(2), cyc(3, { status: 'open' })],
+      orders: [ord(1, 1, { total: 70.4 }), ord(2, 2, { total: 30 }), ord(3, 3, { total: 99 }), ord(4, 2, { status: 'draft', total: 99 })],
+      lines: [
+        // No roastery anywhere ⇒ the default one, which IS Goriffee.
+        line(1, { price: 11.1, quantity: 2 }),
+        line(1, { price: 8.2, quantity: 1, product_roastery: 'goriffee' }),
+        line(1, { price: 20, quantity: 2, product_roastery: 'Robo' }),
+        // A unit-priced extra weighs nothing: it is not coffee, so it is not in the comparison.
+        line(1, { price: 5, quantity: 1, variant: 'unit' }),
+        line(2, { price: 15, quantity: 2, variant: '1kg' }),
+        // An open order and a draft are not counted at all.
+        line(3, { price: 99, quantity: 1 }),
+        line(4, { price: 99, quantity: 1 }),
+      ],
+    })
+    expect(s.total, 'the hero keeps every counted order\'s own total').toBe(100.4)
+    expect(s.goriffee_total).toBe(60.4)
+    // The „Pražiareň" breakdown is untouched: it still weighs Robo, the comparison alone leaves it out.
+    expect(s.roasteries.find((r) => r.name === 'Robo')?.grams).toBe(500)
+  })
+
+  test('goriffee_total: the roastery is the one the card already resolves — the catalogue row wins over the product column; junk prices add nothing', () => {
+    const catalog = [{ id: 7, name: 'Kenya AA', roastery: 'Robo' }, { id: 8, name: 'Brazil', roastery: 'Goriffee' }]
+    const s = H.computeMyStats({
+      cycles: [cyc(1)], orders: [ord(1, 1, { total: 50 })], catalog,
+      lines: [
+        line(1, { price: 12, coffee_id: 7, product_roastery: 'Goriffee' }),
+        line(1, { price: 13, coffee_id: 8, product_roastery: 'Robo' }),
+        line(1, { price: '14' }), line(1, { price: null }), line(1, { price: -3 }),
+      ],
+    })
+    expect(s.goriffee_total).toBe(13)
+    const robo = H.computeMyStats({ cycles: [cyc(1)], orders: [ord(1, 1)], lines: [line(1, { product_roastery: 'Robo' })] })
+    expect(robo.goriffee_total, 'a Robo-only friend has no e-shop comparison').toBe(0)
+  })
+
+  test('eshopSaving: the e-shop is ESHOP_MARKUP_PCT % dearer, so that share of the Goriffee spend was saved — in whole cents', () => {
+    expect(L.ESHOP_MARKUP_PCT).toBe(30)
+    expect(L.eshopSaving(223.27)).toBe(66.98)
+    expect(L.eshopSaving(100)).toBe(30)
+    expect(L.eshopSaving(0.1)).toBe(0.03)
+    expect(L.eshopSaving(162.4)).toBe(48.72)
+    expect(L.eshopSaving('10')).toBe(3)
+    for (const junk of [0, -5, NaN, null, undefined, 'abc', {}, Infinity]) {
+      expect(L.eshopSaving(junk), String(junk)).toBe(0)
+    }
   })
 
   test('a non-numeric total is 0, never NaN on the screen', () => {
@@ -719,6 +780,7 @@ test.describe('§2 GET /api/my-stats/:friendId', () => {
     expect(body.since).toBeNull()
     expect(body.grams).toBe(0)
     expect(body.total).toBe(0)
+    expect(body.goriffee_total).toBe(0)
     expect(body.packeta).toEqual({ count: 0, fee_total: 0, fee: null })
     expect(body.streak).toEqual({ current: 0, longest: 0 })
     expect(body.biggest).toBeNull()
@@ -789,6 +851,8 @@ test.describe('§2 GET /api/my-stats/:friendId', () => {
     expect(row.orderTotal).toBeGreaterThan(0)
     expect(mine.total).toBe(row.orderTotal)
     expect(mine.avg_total).toBe(row.orderTotal)
+    // The fixture's one product is a Goriffee coffee, so all of it is in the e-shop comparison.
+    expect(mine.goriffee_total, 'the Goriffee half of an all-Goriffee order is the whole order').toBe(row.orderTotal)
 
     const bar = mine.rounds[mine.rounds.length - 1]
     expect(bar, 'the newest closed order is the last bar').toEqual({
@@ -921,7 +985,7 @@ const circleItem = (rank, name, share, tasted, tied = false) => ({ rank, tied, n
 
 /** A full history: two years, a skipped order, a tie at the edge of the coffee list, two circle types. */
 const MOCK = {
-  orders_count: 3, rounds_count: 4, since: '2025-11-03', grams: 4150, total: 162.4, avg_total: 54.13, avg_grams: 1383,
+  orders_count: 3, rounds_count: 4, since: '2025-11-03', grams: 4150, total: 162.4, goriffee_total: 121.3, avg_total: 54.13, avg_grams: 1383,
   packeta: { count: 2, fee_total: 6.4, fee: 3.2 },
   streak: { current: 2, longest: 2 },
   biggest: { cycle_id: 3, name: 'Goriffee Marec 2026', date: '2026-03-01', total: 80.5, grams: 2000 },
@@ -962,7 +1026,7 @@ const MOCK = {
 
 /** The other branch of every `v-if`: one year, one roastery, one circle type, under five coffees, nothing skipped. */
 const MOCK_SIMPLE = {
-  orders_count: 2, rounds_count: 2, since: '2026-08-02', grams: 1750, total: 61.08, avg_total: 30.54, avg_grams: 875,
+  orders_count: 2, rounds_count: 2, since: '2026-08-02', grams: 1750, total: 61.08, goriffee_total: 61.08, avg_total: 30.54, avg_grams: 875,
   packeta: { count: 2, fee_total: 6.7, fee: null },
   streak: { current: 0, longest: 2 },
   biggest: { cycle_id: 1, name: 'Goriffee August 2026', date: '2026-08-01', total: 30.54, grams: 1000 },
@@ -981,7 +1045,7 @@ const MOCK_SIMPLE = {
 }
 
 const EMPTY = {
-  orders_count: 0, rounds_count: 0, since: null, grams: 0, total: 0, avg_total: 0, avg_grams: 0,
+  orders_count: 0, rounds_count: 0, since: null, grams: 0, total: 0, goriffee_total: 0, avg_total: 0, avg_grams: 0,
   packeta: { count: 0, fee_total: 0, fee: null }, streak: { current: 0, longest: 0 }, biggest: null,
   rounds: [{ cycle_id: 1, name: 'Goriffee August 2026', date: '2026-08-01', ordered: false, grams: 0, total: 0 }],
   coffees: { distinct: 0, items: [] }, types: [], roasteries: [],
@@ -1129,10 +1193,19 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(card).toContainText('Moja káva v číslach')
     await expect(page.getByTestId('stats-since')).toHaveText(/^od 3\.\s11\.\s2025$/)
     await expect(page.getByTestId('stats-kg')).toHaveText(/^\s*4\.15\s*kg\s*$/)
-    await expect(card).toContainText('kávy spolu v uzavretých objednávkach')
+    // The money sits in the hero beside the weight (UC-MS-007), one slash between them.
+    await expect(page.getByTestId('stats-total')).toHaveText(/^\s*162\.40\s*EUR\s*$/)
+    await expect(card.locator('.ms-hero-row')).toHaveText(/^\s*4\.15\s*kg\s*\/\s*162\.40\s*EUR\s*$/)
+    await expect(card).toContainText('kávy a suma za ňu spolu v uzavretých objednávkach')
+    await expect(card, 'the old money tile is gone').not.toContainText('Spolu za kávu')
 
-    await expect(page.getByTestId('stats-total')).toContainText('Spolu za kávu')
-    await expect(page.getByTestId('stats-total')).toContainText('162.40 EUR')
+    // Top-left tile: 30 % of the GORIFFEE spend (121.30), not of the whole 162.40.
+    const tiles = card.locator('.ms-grid > .ms-tile')
+    await expect(tiles).toHaveCount(4)
+    await expect(tiles.first()).toHaveAttribute('data-testid', 'stats-saving')
+    await expect(page.getByTestId('stats-saving')).toContainText('Ušetrené oproti e-shopu')
+    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('36.39 EUR')
+    await expect(page.getByTestId('stats-saving')).toContainText('pri káve Goriffee')
     await expect(page.getByTestId('stats-orders')).toContainText('3 z 4')
     await expect(page.getByTestId('stats-orders')).toContainText('od prvej objednávky')
     // 4150 g / 250 g = 16.6 ⇒ „≈ 17", and the tile says what a pack is.
@@ -1143,7 +1216,7 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(page.getByTestId('stats-avg')).toContainText('1.38 kg na objednávku')
 
     await expect(page.getByTestId('stats-footnote')).toHaveText(
-      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
+      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti e-shopu, kde je káva Goriffee o 30 % drahšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
     )
     await expect(page.getByTestId('stats-packeta')).toHaveText('Packeta: 2 × 3.20 EUR = 6.40 EUR navyše, do súm vyššie sa neráta.')
   })
@@ -1155,6 +1228,9 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(page.getByTestId('stats-orders')).toContainText('2 z 2')
     await expect(page.getByTestId('stats-orders')).toContainText('ani jedna vynechaná')
     await expect(page.getByTestId('stats-packs').locator('.ms-tile-v')).toHaveText('7')
+    // Goriffee only ⇒ the saving is 30 % of everything paid.
+    await expect(page.getByTestId('stats-total')).toHaveText(/^\s*61\.08\s*EUR\s*$/)
+    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('18.32 EUR')
     await expect(page.getByTestId('stats-packeta')).toHaveText('Packeta: 6.70 EUR navyše (v 2 objednávkach), do súm vyššie sa neráta.')
   })
 
@@ -1486,7 +1562,7 @@ test.describe('§3d guards: 320 px, a phone, the vocabulary', () => {
   /** Every label a browser can break nowhere, at its longest. */
   const HOSTILE = {
     ...MOCK,
-    grams: 123_450, total: 12_345.67, avg_total: 4115.22, avg_grams: 41_150,
+    grams: 123_450, total: 12_345.67, goriffee_total: 12_345.67, avg_total: 4115.22, avg_grams: 41_150,
     orders_count: 28, rounds_count: 30,
     biggest: { cycle_id: 3, name: `Objednavka-${'X'.repeat(70)}`, date: '2026-03-01', total: 12_345.67, grams: 99_950 },
     rounds: Array.from({ length: 12 }, (_, i) => ({
@@ -1520,6 +1596,18 @@ test.describe('§3d guards: 320 px, a phone, the vocabulary', () => {
         await openStats(page)
         await expect(page.getByTestId('stats-summary')).toBeVisible()
         await expectNoOverflow(page, 'Objednávky', 320)
+        // UC-MS-007: weight and money are ONE line („4.15 kg / 162.40 EUR") for ordinary
+        // figures even here; five-digit ones may wrap after the slash (no overflow, above).
+        if (body === MOCK) {
+          const hero = await page.evaluate(() => {
+            const rect = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect()
+            const kg = rect('stats-kg')
+            const money = rect('stats-total')
+            return { kgRight: kg.right, kgBottom: kg.bottom, moneyLeft: money.left, moneyTop: money.top }
+          })
+          expect(hero.moneyLeft, 'the money sits to the RIGHT of the weight').toBeGreaterThan(hero.kgRight)
+          expect(hero.moneyTop, 'and on the same line, not under it').toBeLessThan(hero.kgBottom)
+        }
         // The three tab labels each stay on ONE line at the narrowest screen.
         const heights = await page.getByTestId('stats-tabs').getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
         expect(new Set(heights).size, `one row of equal tabs: ${heights}`).toBe(1)
