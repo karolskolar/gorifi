@@ -550,8 +550,8 @@ test.describe('PI-T3 · 18 §UC-PI-011 — two entry points, ONE dialog', () => 
       await dismissLandingState(page)
       await expect(cartbarShare(page), `${state}: no cartbar icon`).toHaveCount(0)
       const menu = await openMenu(page)
-      // Non-vacuity: the drawer rendered its other six rows.
-      await expect(menu.locator('.p2-mi'), `${state}: six rows`).toHaveCount(6)
+      // Non-vacuity: the drawer rendered its other ~~six~~ seven rows (module 22 added „Top 5 káv").
+      await expect(menu.locator('.p2-mi'), `${state}: seven rows`).toHaveCount(7)
       await expect(menu.getByText('Zdieľať s kolegami'), `${state}: no share row`).toHaveCount(0)
       await page.keyboard.press('Escape')
       await expect(drawer(page)).toHaveCount(0)
@@ -600,7 +600,8 @@ test.describe('PI-T3 · 18 §UC-PI-011 — two entry points, ONE dialog', () => 
         `${state}: nothing on the page itself`).toHaveCount(0)
 
       const menu = await openMenu(page)
-      await expect(menu.locator('.p2-mi'), `${state}: seven rows`).toHaveCount(7)
+      // ~~seven~~ eight: module 22 (TC-T3) added the „Top 5 káv" row.
+      await expect(menu.locator('.p2-mi'), `${state}: eight rows`).toHaveCount(8)
       await expect(menu.getByText('Zdieľať s kolegami'), `${state}: the drawer row`).toHaveCount(1)
       // No open round ⇒ no colleague count was fetched ⇒ the zero copy.
       await expect(menu.getByText('Pošlite odkaz kolegom')).toHaveCount(1)
@@ -1069,7 +1070,8 @@ test.describe('PI-T4 · 18 §UC-PI-006 — the landing, closed state', () => {
     // drawer item 4 (the standing link, 19 §UC-GL-008); the claim here — the drawer is
     // reachable once the modal is dismissed — is unchanged.
     // Parked standing link (lib/features.js, PO 2026-09-29): back to 6.
-    await expect(menu.locator('.p2-mi')).toHaveCount(STANDING_GUEST_LINK ? 7 : 6)
+    // Module 22 (TC-T3): +1 for the „Top 5 káv" row in both branches (7/6 → 8/7).
+    await expect(menu.locator('.p2-mi')).toHaveCount(STANDING_GUEST_LINK ? 8 : 7)
     await page.keyboard.press('Escape')
     await expect(drawer(page)).toHaveCount(0)
   })
@@ -1106,7 +1108,8 @@ test.describe('PI-T4 · 18 §UC-PI-006 — the landing, closed state', () => {
     await expect(page.getByTestId('landing-empty')).toBeVisible()
 
     const menu = await openMenu(page)
-    await expect(menu.locator('.p2-mi')).toHaveCount(6)
+    // ~~6~~ 7 — module 22 (TC-T3) added the „Top 5 káv" row.
+    await expect(menu.locator('.p2-mi')).toHaveCount(7)
     await expect(menu.getByText('Zdieľať s kolegami')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(drawer(page)).toHaveCount(0)

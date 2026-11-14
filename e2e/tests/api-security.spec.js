@@ -403,6 +403,13 @@ const FRIEND_IDENTITY_ENDPOINTS = [
   // ⚠ The guard runs first, so an anonymous caller never reaches the mint.
   { method: 'get', path: '/api/guest-links/standing' },
   { method: 'post', path: '/api/guest-links/standing/regenerate' },
+  // Module 22 (22 §API, TC-T4) — „Top 5 káv". FRIEND-authenticated (`validateFriendAuth`:
+  // a Bearer session OR the legacy shared password — so, unlike the rows above, it does
+  // not need a per-friend IDENTITY, only a friend credential), mounted bare and gating
+  // itself. It belongs here and NEVER in `ADMIN_ENDPOINTS`: an admin token alone is not a
+  // friend credential ⇒ 401 both ways — the exact pair this sweep asserts. (The shared-
+  // password 200, the dead-Bearer 401 and the closed key set live in `top-coffees.spec.js` §2.)
+  { method: 'get', path: '/api/top-coffees' },
 ]
 
 test.describe('API security — friend-identity authorization', () => {
@@ -422,6 +429,15 @@ test.describe('API security — friend-identity authorization', () => {
     } finally {
       await ctx.dispose()
     }
+  })
+
+  test('no friend-surface row is ALSO an admin row — the two boundaries stay disjoint (module 22: /api/top-coffees)', () => {
+    const admin = new Set(ADMIN_ENDPOINTS.map((ep) => `${ep.method} ${ep.path}`))
+    expect(FRIEND_IDENTITY_ENDPOINTS.filter((ep) => admin.has(`${ep.method} ${ep.path}`))).toEqual([])
+    expect(ADMIN_ENDPOINTS.filter((ep) => ep.path.startsWith('/api/top-coffees')),
+      '/api/top-coffees is a friend read, never an admin route').toEqual([])
+    expect(FRIEND_IDENTITY_ENDPOINTS.some((ep) => ep.method === 'get' && ep.path === '/api/top-coffees'),
+      'non-vacuity: the friend row is there').toBe(true)
   })
 
   for (const ep of FRIEND_IDENTITY_ENDPOINTS) {

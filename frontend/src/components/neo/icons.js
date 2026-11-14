@@ -197,6 +197,34 @@ export const ICONS = {
       { tag: 'circle', attrs: { cx: '12', cy: '7', r: '4' } }
     ]
   },
+  // Module 22 (22 §UC-TC-001 item 2): the drawer's „Top 5 káv" row. Transcribed from
+  // the prototype's `Menu.dc.html` on this table's rules — its three paths in order, 20px
+  // like its drawer neighbours, the 2.2 stroke, and BOTH round caps and joins because
+  // that artboard sets both.
+  trophy: {
+    size: 20,
+    strokeWidth: '2.2',
+    linecap: 'round',
+    linejoin: 'round',
+    shapes: [
+      { tag: 'path', attrs: { d: 'M8 21h8M12 15v6' } },
+      { tag: 'path', attrs: { d: 'M7 4h10v6a5 5 0 0 1-10 0V4z' } },
+      { tag: 'path', attrs: { d: 'M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3' } }
+    ]
+  },
+  // Module 22 (22 §UC-TC-003): step 2 of the „Ako sa to počíta" card — the prototype's
+  // `Main.dc.html` percent glyph (one diagonal, two rings), 22px like the explainer's
+  // phase glyphs that `.p2-step .ico` was built for, 2.2 stroke, round caps only.
+  percent: {
+    size: 22,
+    strokeWidth: '2.2',
+    linecap: 'round',
+    shapes: [
+      { tag: 'path', attrs: { d: 'M19 5L5 19' } },
+      { tag: 'circle', attrs: { cx: '6.5', cy: '6.5', r: '2.5' } },
+      { tag: 'circle', attrs: { cx: '17.5', cy: '17.5', r: '2.5' } }
+    ]
+  },
   // `portal2.jsx` I2.pin — 14px, because it sits INSIDE a `.badge` beside text
   // (§UC-PI-007's pickup row), not on a 44px control like the drawer's glyphs.
   pin: {

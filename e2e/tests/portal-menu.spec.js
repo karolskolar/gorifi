@@ -159,7 +159,7 @@ async function rows(page) {
 // 1. The rows: order, labels, sub-lines, the conditional slot
 // ═════════════════════════════════════════════════════════════════════════════
 test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
-  test('seven rows on an OPEN round AND on a locked one (GL-T6c) — item 4 is the only conditional one', async ({ page }) => {
+  test('eight rows on an OPEN round AND on a locked one (GL-T6c; module 22 added „Top 5 káv") — item 4 is the only conditional one', async ({ page }) => {
     // ⚠ PI-T3 FILLED THE SLOT PI-T2 PINNED EMPTY, and this is the assertion that
     // records it. ⚠⚠ SANCTIONED EDIT, GL-T6c (19 §UC-GL-008 acceptance clause 1): item 4
     // was `state === 'open'` only (05 §UC-KG-002 via §UC-PI-004); it is now shown
@@ -174,17 +174,20 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     await stubCycles(page, [cycleRow({ n: 1, status: 'open', closes_at: '2026-09-12' })])
     await open(page)
 
-    const SEVEN = [
+    // ⚠ Module 22 (TC-T3): „Top 5 káv" sits after „Zostatok a platby", before the share
+    // row — ~~SEVEN~~ EIGHT labels.
+    const EIGHT = [
       'Aktuálna ponuka',
       'Moje objednávky',
       'Zostatok a platby',
+      'Top 5 káv',
       'Zdieľať s kolegami',
       'Pozvať priateľa',
       'Ako to funguje',
       'Profil',
     ]
     await openMenu(page)
-    expect((await rows(page)).map((r) => r.label)).toEqual(SEVEN)
+    expect((await rows(page)).map((r) => r.label)).toEqual(EIGHT)
 
     // The same friend, a LOCKED round: the row stays (GL-T6c).
     await stubCycles(page, [cycleRow({ n: 2, status: 'locked' })])
@@ -199,7 +202,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     await openMenu(page)
     const locked = await rows(page)
     // Parked standing link (lib/features.js, PO 2026-09-29): the row is `open`-only again.
-    expect(locked.map((r) => r.label)).toEqual(STANDING_GUEST_LINK ? SEVEN : SEVEN.filter((l) => l !== 'Zdieľať s kolegami'))
+    expect(locked.map((r) => r.label)).toEqual(STANDING_GUEST_LINK ? EIGHT : EIGHT.filter((l) => l !== 'Zdieľať s kolegami'))
     if (STANDING_GUEST_LINK) {
       expect(locked.find((r) => r.label === 'Zdieľať s kolegami').sub, 'no count is fetched for a round that is not open')
         .toBe('Pošlite odkaz kolegom')
@@ -213,7 +216,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     await dismissLandingState(page)
     await expect(page.getByTestId('landing-empty'), 'non-vacuity: the no-catalogue branch').toBeVisible()
     await openMenu(page)
-    expect((await rows(page)).map((r) => r.label)).toEqual(SEVEN.filter((l) => l !== 'Zdieľať s kolegami'))
+    expect((await rows(page)).map((r) => r.label)).toEqual(EIGHT.filter((l) => l !== 'Zdieľať s kolegami'))
     await expect(drawer(page).getByText('Zdieľať s kolegami')).toHaveCount(0)
   })
 
@@ -378,7 +381,9 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     })
     await open(page)
     await openMenu(page)
-    await expect(drawer(page).locator('.badge')).toHaveCount(1)
+    // ⚠ Scoped to the BALANCE row since module 22: the „Top 5 káv" row carries a
+    // second `.badge` („Nové"). The claim — exactly one balance badge — is unchanged.
+    await expect(drawer(page).locator('[data-menu-item="balance"] .badge')).toHaveCount(1)
     const afterFirst = balanceCalls
     expect(afterFirst, 'the session fetched the balance').toBeGreaterThan(0)
 
@@ -386,7 +391,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
       await page.keyboard.press('Escape')
       await expect(drawer(page)).toHaveCount(0)
       await openMenu(page)
-      await expect(drawer(page).locator('.badge')).toHaveCount(1)
+      await expect(drawer(page).locator('[data-menu-item="balance"] .badge')).toHaveCount(1)
     }
     expect(balanceCalls, 'opening the menu must not refetch the balance').toBe(afterFirst)
   })
@@ -473,8 +478,8 @@ test.describe('PI-T3 · 18 §UC-PI-004 item 4 — the colleague count', () => {
   // OWN `GET /guest-links/cycle/:id` and is mounted on the landing — so counting
   // requests there measures two components at once. On any other view the embedded
   // `FriendOrder` is not mounted, the session's fetch is the only one, and „exactly
-  // one" is a claim about the code under test. The drawer is identical on all four
-  // views: item 4's condition is the landing STATE, never the view.
+  // one" is a claim about the code under test. The drawer is identical on all ~~four~~
+  // five views (module 22): item 4's condition is the landing STATE, never the view.
   const AT = '/zostatok'
 
   test('the sub-line declines the count, prints the kilos, and drops trailing zeros', async ({ page }) => {
@@ -615,7 +620,8 @@ test.describe('PI-T3 · 18 §UC-PI-004 item 4 — the colleague count', () => {
     // round that is not open) is unchanged and is still the assertion below.
     const seen = await rows(page)
     // Parked standing link (lib/features.js): no row at all on a locked landing.
-    expect(seen.length).toBe(STANDING_GUEST_LINK ? 7 : 6)
+    // Module 22 (TC-T3): +1 for the „Top 5 káv" row (7/6 → 8/7).
+    expect(seen.length).toBe(STANDING_GUEST_LINK ? 8 : 7)
     if (STANDING_GUEST_LINK) expect(seen.find((r) => r.label === 'Zdieľať s kolegami').sub).toBe('Pošlite odkaz kolegom')
     await page.waitForTimeout(500)
     expect(asked, 'a closed/locked landing asks nobody about colleagues').toEqual([])
@@ -749,6 +755,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — choosing a row', () => {
     for (const [label, path] of [
       ['Moje objednávky', '/moje-objednavky'],
       ['Zostatok a platby', '/zostatok'],
+      ['Top 5 káv', '/top-kav'], // module 22 (TC-T3)
       ['Ako to funguje', '/ako-to-funguje'],
     ]) {
       // ⚠ §UC-PI-004 is „close FIRST, then act", so the drawer is gone BEFORE the
@@ -780,6 +787,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — choosing a row', () => {
       ['/', 'Aktuálna ponuka'],
       ['/moje-objednavky', 'Moje objednávky'],
       ['/zostatok', 'Zostatok a platby'],
+      ['/top-kav', 'Top 5 káv'], // module 22 (TC-T3)
     ]) {
       await open(page, path)
       await openMenu(page)
@@ -1119,7 +1127,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — `NeoDrawer` on the modal layer', () =
     }))
     await open(page)
     await openMenu(page)
-    await expect(drawer(page).locator('.badge')).toHaveText('-99.99 EUR')
+    await expect(drawer(page).locator('[data-menu-item="balance"] .badge')).toHaveText('-99.99 EUR')
 
     // ⚠ Logged out FROM the open drawer, on purpose: `logout(page)` would first try
     // to click the appbar's hamburger, which is behind the scrim. This is also the
@@ -1146,7 +1154,7 @@ test.describe('PI-T2 · 18 §UC-PI-004 — `NeoDrawer` on the modal layer', () =
     await expectLanding(page)
     await openMenu(page)
     await expect(drawer(page).getByTestId('drawer-friend-name')).toHaveText(b.name)
-    await expect(drawer(page).locator('.badge')).toHaveText('7.50 EUR')
+    await expect(drawer(page).locator('[data-menu-item="balance"] .badge')).toHaveText('7.50 EUR')
     expect(a.name).not.toBe(b.name)
     // Nothing of A's is left in B's session chrome.
     await expect(drawer(page)).not.toContainText(a.name)

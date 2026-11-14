@@ -21,8 +21,8 @@ import { expect } from '@playwright/test'
 //
 // ── WHAT THE MARKER IS, AND WHAT IT IS NOT ───────────────────────────────────
 // `data-testid="portal-landing"` sits on `FriendPortalSession.vue`'s page column
-// — the session's only unconditional element, rendered in all four views
-// (`shop` | `history` | `balance` | `explainer`) and all three landing states
+// — the session's only unconditional element, rendered in all ~~four~~ five views
+// (`shop` | `history` | `balance` | `explainer` | `top` — module 22) and all three landing states
 // (`open` | `locked` | `closed`). So it means exactly "a friend is signed in and
 // their session is mounted", which is what all 72 call sites actually wanted.
 //

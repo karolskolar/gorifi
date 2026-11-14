@@ -120,7 +120,7 @@
    the category strip stays interactive so every category is browsable.
 7. **Prototype views are in-place state vs. browser back-button on phones.** Spec-author
    decision: the four views are **routes** (`/`, `/moje-objednavky`, `/zostatok`,
-   `/ako-to-funguje`) rendered by the SAME `FriendPortal.vue` instance, so back returns
+   `/ako-to-funguje` — **+ module 22's `/top-kav`, five since 22 §UC-TC-001**) rendered by the SAME `FriendPortal.vue` instance, so back returns
    to the offer instead of leaving the site, and „Ako to funguje“ is linkable. The
    prototype is the layout/copy authority, not the routing authority.
 8. **03 UC-FL-008 archive rows listed EVERY completed cycle (with or without an order) vs
@@ -139,7 +139,8 @@
 ## UC-PI-001 Portal shell — routes, views and the session boundary (Friend)
 
 **Goal:** `FriendPortal.vue` stays the one authenticated shell; it now renders four views
-under four routes, all inside the SAME session component instance.
+under four routes, all inside the SAME session component instance. **(Module 22 adds a FIFTH on the
+same terms — `/top-kav`, `name: 'friend-top'`, `meta.view: 'top'`, 22 §UC-TC-001; ~~four~~ five.)**
 
 **Routes (`router.js`, all → `() => import('./views/FriendPortal.vue')`):**
 
@@ -155,7 +156,7 @@ under four routes, all inside the SAME session component instance.
 
 - **The auth state machine is untouched** (03 UC-FL-001): `loading | login | authenticated`,
   session restore, `beginSession` handshake, forced-password gate, voucher check. An
-  unauthenticated visit to any of the four paths shows the login state; after login the
+  unauthenticated visit to any of the ~~four~~ five paths (module 22 added `/top-kav`) shows the login state; after login the
   session renders the view named by `route.meta.view`. The three new paths are friend
   surfaces (join the module 02 zero-external-requests sweep — `self-hosted-fonts.spec.js`).
 - **Session boundary rule holds.** `FriendPortalSession.vue` stays keyed on the auth

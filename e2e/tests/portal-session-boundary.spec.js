@@ -387,7 +387,7 @@ async function fillEverything(scope) {
  * Deliberately NOT a list of known refs: it enumerates what a friend can OPEN.
  */
 /** The drawer rows the walk visits, by `data-menu-item` key. `shop` is the landing stop. */
-const WALKED_ROWS = ['shop', 'history', 'balance', 'share', 'invite', 'explainer', 'profile']
+const WALKED_ROWS = ['shop', 'history', 'balance', 'top', 'share', 'invite', 'explainer', 'profile']
 
 async function walkAuthenticated(page, { fill, snaps = [], label = '', gate = false, self = null } = {}) {
   const record = async (tag) => { if (!fill) snaps.push(await snapshot(page, `${label}:${tag}`)) }
@@ -463,6 +463,16 @@ async function walkAuthenticated(page, { fill, snaps = [], label = '', gate = fa
   await record('balance-payment')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // ── 3b. „Top 5 káv" (module 22, TC-T3) — a view that owns its own fetch, selected
+  // type and expanded rows (`PortalTopCoffees.vue`, `v-if`-mounted inside the session).
+  // Recorded once it has settled (list, empty sentence or error — whichever the target
+  // DB yields), so the snapshot is the view's own render, not its loading line.
+  await menuGo(page, 'Top 5 káv')
+  await expect(page).toHaveURL(/\/top-kav$/)
+  await expect(page.getByTestId('portal-top-coffees')).toBeVisible()
+  await expect(page.getByTestId('top-loading')).toHaveCount(0)
+  await record('top')
 
   // ── 4. „Ako to funguje" from the DRAWER — the same view as the gate, WITHOUT the
   // checkbox (`asGate` false), which is why the gate above is its own stop.
@@ -625,7 +635,8 @@ test.describe('⚠ nothing crosses the session boundary (the whole friend surfac
     // „E2E Test Cycle" — so on this target a missing share snapshot is a lost stop.
     expect(snaps.map((x) => x.label)).toEqual([
       'login-after-logout', 'B:explainer-gate', 'B:landing', 'B:drawer', 'B:history',
-      'B:history-expanded', 'B:balance', 'B:balance-payment', 'B:explainer', 'B:profile',
+      // 'B:top' — module 22 (TC-T3): the „Top 5 káv" stop, after the balance view.
+      'B:history-expanded', 'B:balance', 'B:balance-payment', 'B:top', 'B:explainer', 'B:profile',
       'B:invite', 'B:share',
     ])
 

@@ -314,7 +314,7 @@ test.describe('Portal appbar — menu · wordmark + view subtitle · Pozvať · 
     await expect(page.locator('.ticker')).not.toContainText('KOLO')
   })
 
-  test('the subtitle names the VIEW on each of the four routes', async ({ page }) => {
+  test('the subtitle names the VIEW on each of the five routes', async ({ page }) => {
     await signIn(page)
     await stubBalance(page, 0)
     await openPortal(page)
@@ -323,6 +323,7 @@ test.describe('Portal appbar — menu · wordmark + view subtitle · Pozvať · 
       ['/moje-objednavky', 'Moje objednávky'],
       ['/zostatok', 'Zostatok a platby'],
       ['/ako-to-funguje', 'Ako to funguje'],
+      ['/top-kav', 'Top 5 káv'], // module 22 (TC-T3) — menu button, not a back chevron
       ['/', 'Aktuálna ponuka'],
     ]) {
       await page.goto(path)

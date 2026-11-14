@@ -117,7 +117,9 @@ import { historyBadge } from '@/lib/history-badges'
 // explainer describes the process in general, the timeline reports where ONE round
 // is now (argued in that component's header).
 import PortalExplainer from '@/components/PortalExplainer.vue'
-import { STANDING_GUEST_LINK, PROFILE_AUTO_OPEN } from '@/lib/features'
+// Module 22 (TC-T3): the „Top 5 káv" view — one self-contained component, like the explainer.
+import PortalTopCoffees from '@/components/PortalTopCoffees.vue'
+import { STANDING_GUEST_LINK, PROFILE_AUTO_OPEN, TOP_COFFEES_NEW_BADGE } from '@/lib/features'
 import NeoIcon from '@/components/neo/NeoIcon.vue'
 import NeoModal from '@/components/neo/NeoModal.vue'
 import NeoCopyRow from '@/components/neo/NeoCopyRow.vue'
@@ -1018,8 +1020,8 @@ async function resolveVoucher(action) {
 // ---------------------------------------------------------------------------
 
 /**
- * Which of the four views this route asks for: `shop` | `history` | `balance` |
- * `explainer` (`router.js` `meta.view`). The fallback is `shop` — the deep link
+ * Which of the ~~four~~ five views this route asks for: `shop` | `history` | `balance` |
+ * `explainer` | `top` (module 22, „Top 5 káv") (`router.js` `meta.view`). The fallback is `shop` — the deep link
  * `/cycle/:id` never mounts this component, so an unmapped route can only be a
  * new one someone forgot to give a `meta.view`, and the offer is the safe answer.
  */
@@ -1460,6 +1462,9 @@ const appbarSubtitle = computed(() => {
   if (view.value === 'history') return 'Moje objednávky'
   if (view.value === 'balance') return 'Zostatok a platby'
   if (view.value === 'explainer') return 'Ako to funguje'
+  // 22 §UC-TC-001 item 3 — a fixed string like the other views; the hamburger stays
+  // (the back chevron is the explainer's alone, `appbar.menu` below).
+  if (view.value === 'top') return 'Top 5 káv'
   const l = landing.value
   if (l.state === 'locked' && l.currentCycle?.hasOrder) return 'Vaša objednávka'
   return 'Aktuálna ponuka'
@@ -1603,6 +1608,18 @@ const menuItems = computed(() => {
         // ⚠ `isInDebt`, not a fourth copy of the comparison (`lib/money.js`).
         : { text: fmtEur(balance.value), tone: isInDebt(balance.value) ? 'danger' : 'ok' },
     },
+    // 22 §UC-TC-001 item 2 — after „Zostatok a platby", before „Zdieľať s kolegami".
+    // The „Nové" badge is `acc` (the theme's accent badge, `friends-theme.css`
+    // `.badge.acc`) — NOT `danger`/`ok`, which on this drawer mean money. One flip of
+    // `TOP_COFFEES_NEW_BADGE` retires it.
+    {
+      key: 'top',
+      view: 'top',
+      icon: 'trophy',
+      label: 'Top 5 káv',
+      sub: 'Najobľúbenejšie kávy podľa typu',
+      badge: TOP_COFFEES_NEW_BADGE ? { text: 'Nové', tone: 'acc' } : null,
+    },
     ...(shareRowShown.value
       ? [{ key: 'share', icon: 'share', label: 'Zdieľať s kolegami', sub: shareSub.value }]
       : []),
@@ -1623,7 +1640,11 @@ function onMenuSelect(key) {
   if (key === 'invite') return openInviteModal()
   if (key === 'profile') return openProfileModal()
   if (key === 'share') return requestShareDialog()
-  const path = key === 'history' ? '/moje-objednavky' : key === 'balance' ? '/zostatok' : key === 'explainer' ? '/ako-to-funguje' : '/'
+  const path = key === 'history' ? '/moje-objednavky'
+    : key === 'balance' ? '/zostatok'
+    : key === 'top' ? '/top-kav'
+    : key === 'explainer' ? '/ako-to-funguje'
+    : '/'
   if (route.path !== path) router.push(path)
 }
 
@@ -2469,7 +2490,7 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
        ⚠ It sits on the PAGE COLUMN, which is the session's only unconditional
        element: this is a fragment component (the voucher banner is its sibling),
        so there is no single root to carry it, and the column is the one node that
-       renders in all four views, all three states and behind every modal gate.
+       renders in all ~~four~~ five views (module 22 added `top`), all three states and behind every modal gate.
 
        `data-view` publishes `route.meta.view` (§UC-PI-001) and
        `data-landing-state` the resolver's answer (§UC-PI-002) — the DOM handle
@@ -3106,6 +3127,14 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
       :parcel-fee="explainerParcelFee"
       @done="onExplainerDone"
     />
+
+    <!-- ═══════════════ 22 §UC-TC-002 — „TOP 5 KÁV" (TC-T3) ══════════════════════
+         ⚠ THE WHOLE VIEW IS ONE COMPONENT (the `PortalExplainer` shape): it owns its
+         fetch (re-read on every entry — `v-if` remounts it), the selected type and the
+         expanded rows. It lives INSIDE this session subtree, so a logout destroys its
+         state with everything else (the session-boundary rule); nothing of it is held
+         here. Its own column, like the three views above. -->
+    <PortalTopCoffees v-if="view === 'top'" />
   </div>
 
   <!-- ⚠ THE LANDING'S CARTBAR SLOT (2026-09-30 friend report: „ten sticky košík je

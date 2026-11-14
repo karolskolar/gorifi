@@ -184,7 +184,9 @@ test.describe('PI-T3 · 18 §UC-PI-016 — the subscription filter is RETIRED fr
   // this row deletes. What is NOT deleted is the column, the two routes and the
   // SERVER-side filter in `GET /friends/cycles`, and that is what pin 2 measures.
 
-  test('no „Nastavenia odberu" control on ANY of the four views, or in the drawer', async ({ page }) => {
+  // ⚠ Module 22 added a FIFTH view (`/top-kav`); this sweep still walks the four module-18
+  // views it was written for — extending it is an assertion change, left to the e2e row.
+  test('no „Nastavenia odberu" control on ANY of the four module-18 views, or in the drawer', async ({ page }) => {
     await openPortal(page)
 
     for (const path of ['/', '/moje-objednavky', '/zostatok', '/ako-to-funguje']) {

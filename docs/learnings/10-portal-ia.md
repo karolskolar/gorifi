@@ -1,7 +1,7 @@
 # 10 — Portal information architecture (module 18)
 
 Per-task lessons for `docs/specification/18-portal-information-architecture.md`. Read this
-before touching the four friend routes, `frontend/src/lib/portal-state.js`,
+before touching the ~~four~~ friend routes (five since module 22's `/top-kav`, learnings 16), `frontend/src/lib/portal-state.js`,
 `frontend/src/lib/dates.js`, the `portal-landing` marker, `e2e/helpers/portal.js`, or the
 friend half of `GET /api/friends/cycles`.
 

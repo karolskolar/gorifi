@@ -203,3 +203,17 @@ export function recipientsLabel(count) {
   if (n >= 2 && n <= 4) return `${n} príjemcovia`
   return `${n} príjemcov`
 }
+
+// ── Module 22 (TC-T3): „Top 5 káv" ───────────────────────────────────────────────
+//
+// 1 objednávka / 2-4 objednávky / 5+ objednávok — the NOMINATIVE count, as in the
+// ranking's line „Top 5 · 10 objednávok" (22 §UC-TC-002 item 2). ⚠ Not
+// `ordersAccusativeLabel` above: the two differ in the 1-branch only („1 objednávku" is
+// what „máte" governs), and that one branch is exactly what a shared copy would get
+// wrong on one of the two screens. 0 takes the genitive plural („0 objednávok").
+export function ordersLabel(count) {
+  const n = Number(count) || 0
+  if (n === 1) return '1 objednávka'
+  if (n >= 2 && n <= 4) return `${n} objednávky`
+  return `${n} objednávok`
+}
