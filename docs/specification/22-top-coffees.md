@@ -119,8 +119,10 @@ must never join `ADMIN_ENDPOINTS`; an admin token alone is not a friend identity
   5+ objednávok — `ordersLabel`). ~~„z {N} objednávok" genitive: 1 objednávky / else
   objednávok~~ — `ordersGenitiveLabel` was DELETED with the full sentence that used it
   (TC-T7); the row's short „v ponuke {X} z {N}" needs no noun.
-- `frontend/src/lib/features.js` — `TOP_COFFEES_NEW_BADGE = true` (the drawer row's
-  „Nové" badge; one flip retires it — a „new" badge has no natural end).
+- `frontend/src/lib/features.js` — `TOP_COFFEES_NEW_BADGE` (the drawer row's „Nové"
+  badge; ~~`= true`, one flip retires it — a „new" badge has no natural end~~ → on through
+  `NEW_BADGES_LAST_DAY` = 2026-12-03 and off by itself from the next day, PO 2026-11-15
+  „Po 3.12. vypni"; one date for this badge and module 23's — learnings 17 §24).
 
 ## UC-TC-001 — Open the ranking from the menu
 
@@ -130,7 +132,7 @@ must never join `ADMIN_ENDPOINTS`; an admin token alone is not a friend identity
 2. Drawer row after „Zostatok a platby", before „Zdieľať s kolegami": label „Top 5 káv",
    sub „Najobľúbenejšie kávy podľa typu", a trophy icon (new entry in
    `components/neo/icons.js`; paths in `Menu.dc.html`), badge „Nové" while
-   `TOP_COFFEES_NEW_BADGE` (neutral/accent tone — it is not a money badge and must not
+   `TOP_COFFEES_NEW_BADGE` (= through `NEW_BADGES_LAST_DAY`, see above; neutral/accent tone — it is not a money badge and must not
    reuse `danger`/`ok` semantics). `on` like every other view row.
 3. Appbar subtitle on the view: „Top 5 káv". Menu button, not a back chevron.
 

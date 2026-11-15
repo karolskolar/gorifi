@@ -82,7 +82,8 @@ Per-task lessons for `docs/specification/22-top-coffees.md`. Read this before to
   swaps it for the back chevron, `appbar.menu`).
 - Drawer row after „Zostatok a platby": icon `trophy` (new in `icons.js`, the `Menu.dc.html`
   paths), sub „Najobľúbenejšie kávy podľa typu", badge `{ text: 'Nové', tone: 'acc' }` while
-  `lib/features.js TOP_COFFEES_NEW_BADGE` (mirrored in `e2e/helpers/features.js`). ⚠ `acc` is
+  `lib/features.js TOP_COFFEES_NEW_BADGE` (mirrored in `e2e/helpers/features.js`; since
+  2026-11-15 the flag is a DATE — on through `NEW_BADGES_LAST_DAY`, learnings 17 §24). ⚠ `acc` is
   the theme's existing `.badge.acc` (accent fill, −1.5° tilt — the prototype's look); NO theme
   edit and no drawer markup edit were needed — `NeoDrawer` already binds `badge.tone` as a
   class. Only its shape comment grew `'acc'`. A badge row has no chevron (the drawer's

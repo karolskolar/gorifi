@@ -1629,8 +1629,8 @@ const menuItems = computed(() => {
   const rows = [
     { key: 'shop', view: 'shop', icon: 'bag', label: 'Aktuálna ponuka', sub: shopSub.value },
     // 23 §UC-MS-001 item 2 — the row's sub-line names the three tabs behind it, and the
-    // „Nové" badge (`acc`, like the Top 5 row's) says the statistics are new. One flip
-    // of `MY_STATS_NEW_BADGE` retires it.
+    // „Nové" badge (`acc`, like the Top 5 row's) says the statistics are new. It ends
+    // by itself after `lib/features.js NEW_BADGES_LAST_DAY`.
     {
       key: 'history',
       view: 'history',
@@ -1654,8 +1654,8 @@ const menuItems = computed(() => {
     },
     // 22 §UC-TC-001 item 2 — after „Zostatok a platby", before „Zdieľať s kolegami".
     // The „Nové" badge is `acc` (the theme's accent badge, `friends-theme.css`
-    // `.badge.acc`) — NOT `danger`/`ok`, which on this drawer mean money. One flip of
-    // `TOP_COFFEES_NEW_BADGE` retires it.
+    // `.badge.acc`) — NOT `danger`/`ok`, which on this drawer mean money. It ends by
+    // itself after `lib/features.js NEW_BADGES_LAST_DAY`.
     {
       key: 'top',
       view: 'top',

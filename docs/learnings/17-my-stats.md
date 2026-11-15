@@ -84,7 +84,8 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
 
 - ~~„{n} objednávky · naposledy {cycleName}" / „Zatiaľ žiadne"~~ → the fixed
   „História, moje kávy, káva v čase" + a „Nové" `acc` badge behind
-  `lib/features.js MY_STATS_NEW_BADGE` (mirrored in `e2e/helpers/features.js`).
+  `lib/features.js MY_STATS_NEW_BADGE` (mirrored in `e2e/helpers/features.js`; a DATE since
+  2026-11-15 — §24).
 - Why fixed: the row now opens three things, and a sub-line that describes one of them
   (the count) under-sells the other two. The count moved INTO the view („Objednávky N z M").
 - Consequences, all handled: the drawer no longer prints a round name (its `subData`
@@ -145,7 +146,8 @@ re-uses it): vy-form, impersonal, „objednávka" never „kolo", „uzavreté".
 
 ### 11. Open for the PO
 
-- When to turn `MY_STATS_NEW_BADGE` (and module 22's `TOP_COFFEES_NEW_BADGE`) off.
+- ~~When to turn `MY_STATS_NEW_BADGE` (and module 22's `TOP_COFFEES_NEW_BADGE`) off.~~ —
+  ANSWERED 2026-11-15: after 3 December 2026, both, by date (§24).
 - The comparison with others (M6) — parked, nothing built.
 - The copy above is a draft until confirmed on staging.
 
@@ -210,7 +212,8 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
 ### 16. Open for the PO
 
 - The copy („Káva na jednu šálku", the help line, „Zmeniť gramáž") is a draft until confirmed.
-- 18 g as the default: say so if 15 g (or another dose) fits the circle better — one line.
+- ~~18 g as the default: say so if 15 g (or another dose) fits the circle better — one line.~~
+  — ANSWERED 2026-11-15: „Nechaj ako je" — 18 g stays.
 
 ## MS-T7a / a dose-only save needs no phone (`task/cup-grams`, 2026-11-14)
 
@@ -370,3 +373,41 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
 - **Verification:** `my-stats.spec.js` alone, one worker, on a rebuilt gate frontend (result
   on the PROGRESS row). Full suite NOT run. Merged `--no-ff` and deployed straight to
   production on the PO's word („daj to rovno na produkciu").
+
+## MS-T10 / the two „Nové" badges end by date (`task/new-badges-until`, 2026-11-15)
+
+### 24
+
+- **PO 2026-11-15**, asked when to retire the badges: „Po 3.12. vypni." (Same message: the
+  default dose stays 18 g — „Nechaj ako je" — and `main` was pushed to `origin/main`.)
+- **Why a date in the code and not a flip on the day:** a flip needs somebody to remember,
+  build and deploy on 4 December. ~~„A „new" badge has no natural end, so retiring it is ONE
+  flip (no date logic)"~~ was written when no end was known; now one is.
+  `lib/features.js NEW_BADGES_LAST_DAY = '2026-12-03'` + `newBadgesLive(now)`; the two flags
+  `TOP_COFFEES_NEW_BADGE` / `MY_STATS_NEW_BADGE` keep their names and consumers and are that
+  ONE answer. Moving the end is editing the one date.
+- **The comparison is two ISO DAY strings in the viewer's LOCAL calendar** (`getFullYear` /
+  `getMonth` / `getDate`, zero-padded) — never `new Date('2026-12-03')`, which is UTC midnight
+  and would end the badge an hour early or late depending on the reader. On through
+  3 December 23:59:59, off from 4 December 00:00.
+- **Read ONCE, at module load.** A tab left open across midnight keeps its badge until the
+  next load — accepted; a ticking clock for a badge is not worth a timer.
+- **E2E helper:** `e2e/helpers/features.js` used to regex `export const X = (true|false)`,
+  which a computed flag does not match (it THROWS „not found" by design). It now reads the
+  DATE as text and applies the same day comparison on the test machine's clock — a small
+  mirror, pinned EQUAL to the lib's function in `portal-menu.spec.js`. The three specs that
+  branch on the flags (`portal-menu`, `my-stats`, `top-coffees`) therefore follow the date by
+  themselves: green before it (badge expected) and after it (no badge expected).
+- ⚠ **A browser clock set weeks ahead logs the fixture OUT:** `signIn()` stores
+  `expiresAt = real now + 24 h` and `FriendPortal.vue` drops a stored login past it, so the
+  date test seeds its own `gorifi_friend_auth` WITHOUT `expiresAt`. `page.clock.setFixedTime()`
+  before `goto` is enough — it fixes `Date` and leaves timers running — and the test asserts
+  the page really runs on the set day before it reads a badge.
+- **Tests (2, `portal-menu.spec.js`):** the rule on six instants (incl. a January of the next
+  year — a string compare of unpadded parts would call it earlier) + helper == app; and one
+  build shown at 3 Dec 23:30 (both badges) and 4 Dec 00:30 (neither), only the clock moved.
+- **Verification:** `portal-menu` (31) + `top-coffees` (46) + `my-stats` (63), one worker, on a
+  rebuilt gate frontend — **140 passed**, files reconciled. Full suite NOT run.
+- **After 3 December:** the flags, the helper mirror and the `if (…NEW_BADGE)` branches in
+  three specs are dead weight — delete them in one sweep when convenient; nothing breaks if
+  nobody does.

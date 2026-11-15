@@ -42,16 +42,34 @@ export const GUEST_WAITLIST = false
 export const PROFILE_AUTO_OPEN = false
 
 /**
- * Module 22 (22 §UC-TC-001 item 2): the „Nové" badge on the drawer's „Top 5 káv" row.
- * `true` — the feature is new. A „new" badge has no natural end, so retiring it is ONE
- * flip of this value (no date logic, no per-friend „seen" state). The badge renders in
- * the accent tone (`.badge.acc`), never `danger`/`ok`: it is not a money badge.
+ * The LAST day the drawer's two „Nové" badges show (PO 2026-11-15: „Po 3.12. vypni").
+ * ISO `YYYY-MM-DD`; the badges are on through this day and gone from the next one, with
+ * no deploy on the day. Moving the end = editing this ONE line; a date already in the
+ * past is „off". Still no per-friend „seen" state.
  */
-export const TOP_COFFEES_NEW_BADGE = true
+export const NEW_BADGES_LAST_DAY = '2026-12-03'
+
+/**
+ * Are the „Nové" badges still on? Compared as calendar DAYS in the viewer's own clock —
+ * two ISO day strings, so no timezone arithmetic and no `Date` parsing of the constant.
+ */
+export function newBadgesLive(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return today <= NEW_BADGES_LAST_DAY
+}
+
+/**
+ * Module 22 (22 §UC-TC-001 item 2): the „Nové" badge on the drawer's „Top 5 káv" row.
+ * On while the feature is new — ~~`true`, retired by ONE flip (no date logic)~~ through
+ * `NEW_BADGES_LAST_DAY`, read once when the app loads. The badge renders in the accent
+ * tone (`.badge.acc`), never `danger`/`ok`: it is not a money badge.
+ */
+export const TOP_COFFEES_NEW_BADGE = newBadgesLive()
 
 /**
  * Module 23 (23 §UC-MS-001 item 2): the „Nové" badge on the drawer's „Moje objednávky"
- * row, which now also holds „Moje kávy" and „V čase". Same rule as the flag above: on
- * while the feature is new, retired by ONE flip of this value, accent tone only.
+ * row, which now also holds „Moje kávy" and „V čase". Same rule and the same last day
+ * as the flag above, accent tone only.
  */
-export const MY_STATS_NEW_BADGE = true
+export const MY_STATS_NEW_BADGE = newBadgesLive()
