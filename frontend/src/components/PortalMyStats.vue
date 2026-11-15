@@ -328,7 +328,7 @@ const streak = computed(() => {
               </div>
             </div>
 
-            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o {{ ESHOP_DISCOUNT_PCT }} % lacnejšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
+            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o {{ ESHOP_DISCOUNT_PCT }} % lacnejšia. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
             <p v-if="packetaNote" class="ms-note" data-testid="stats-packeta">{{ packetaNote }}</p>
           </section>
 

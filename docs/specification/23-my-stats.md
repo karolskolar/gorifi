@@ -258,9 +258,12 @@ plain `node`):
    sub-line „pri káve Goriffee". A friend with no Goriffee coffee reads „0.00 EUR" — the
    tile is never hidden, the grid stays 2 × 2. The other three tiles are unchanged.
 4. **Footnote**, one added sentence: ~~„Úspora je rozdiel oproti e-shopu, kde je káva Goriffee
-   o {ESHOP_MARKUP_PCT} % drahšia – káva Robo sa do nej neráta."~~ „Úspora je rozdiel oproti
+   o {ESHOP_MARKUP_PCT} % drahšia – káva Robo sa do nej neráta."~~ ~~„Úspora je rozdiel oproti
    cene v e-shope: káva Goriffee je tu o {ESHOP_DISCOUNT_PCT} % lacnejšia – káva Robo sa do nej
-   neráta." (PO draft, MS-T9a — the sentence states the DISCOUNT, which is the PO's own framing).
+   neráta." (PO draft, MS-T9a)~~ „Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu
+   o {ESHOP_DISCOUNT_PCT} % lacnejšia." (MS-T9b, PO 2026-11-15: „Odstráň ešte túto vetu… – káva
+   Robo sa do nej neráta" — COPY only: Robo is still outside the base, and the tile's sub-line
+   „pri káve Goriffee" is now the one place the card says so).
 5. **What it is not.** Not a price lookup — no e-shop price is stored or fetched; it is the
    PO's flat rule over what the friend paid. Not a comparison between friends (M6 holds).
    Not a ledger figure. The percentage is one constant in the display lib; the server
@@ -300,6 +303,7 @@ render inside `data-user-copy`.
 - MS-T9 „Ušetrené oproti e-shopu" + the money in the hero (UC-MS-007): `goriffee_total`
   (helper + the route's `oi.price`), ~~`ESHOP_MARKUP_PCT`~~ / `eshopSaving`, the card, §1/§2/§3b
   tests + the 320 px one-line pin.
+- MS-T9b the footnote loses „– káva Robo sa do nej neráta" (PO 2026-11-15); copy only
 - MS-T9a the saving formula corrected to the 30 % DISCOUNT reading (M10, PO 2026-11-15):
   `ESHOP_DISCOUNT_PCT`, `paid × 30 / 70`, the footnote sentence, the §1/§3b pins.
 - MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the

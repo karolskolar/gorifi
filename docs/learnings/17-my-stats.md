@@ -343,8 +343,9 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
 - **The general trap:** „X % dearer" and „X % cheaper" are the same sentence only at X = 0.
   A percentage needs its BASE named before it becomes a formula — ask which price the 30 %
   is taken from. The spec now spells the base out (23 §UC-MS-007 item 5a).
-- **Footnote** (PO draft): „Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o
-  30 % lacnejšia – káva Robo sa do nej neráta." — states the discount, the PO's own framing.
+- **Footnote** (PO draft): ~~„Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o
+  30 % lacnejšia – káva Robo sa do nej neráta."~~ — states the discount, the PO's own framing.
+  The Robo clause was removed the same day: §23.
 - **Scope:** frontend lib + the view's import/footnote + a comment in the backend helper; the
   payload (`goriffee_total`) did not move — which is what the §18 base/percentage split was for.
 - **Verification:** `my-stats.spec.js` (63) + `portal-vocabulary.spec.js` (36), one worker,
@@ -352,3 +353,20 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
 - **Shipped together:** MS-T7, MS-T7a, MS-T9 and MS-T9a were merged `--no-ff` into `main` and
   deployed to production on the PO's word of 2026-11-15 („oprav a nasaď rovno na produkciu
   a merge to všetko").
+
+## MS-T9b / the footnote no longer mentions Robo (`task/eshop-footnote`, 2026-11-15)
+
+### 23
+
+- **PO, on seeing production:** „Odstráň ešte túto vetu… – káva Robo sa do nej neráta." The
+  footnote's saving sentence now ends at the discount: „Úspora je rozdiel oproti cene v
+  e-shope: káva Goriffee je tu o 30 % lacnejšia."
+- **Copy only.** The RULE did not move: Robo (and `unit` lines) stay outside
+  `goriffee_total` (`helpers/my-stats.js isGoriffee`, pinned in `my-stats.spec.js` §1), so a
+  Robo-only friend still reads „0.00 EUR". The card now says so in ONE place — the tile's
+  sub-line „pri káve Goriffee" — so do not delete that sub-line as redundant.
+- **Touched:** the footnote in `PortalMyStats.vue` + its exact-text pin in `my-stats.spec.js`
+  §3b. Nothing else on the card, no payload, no lib change.
+- **Verification:** `my-stats.spec.js` alone, one worker, on a rebuilt gate frontend (result
+  on the PROGRESS row). Full suite NOT run. Merged `--no-ff` and deployed straight to
+  production on the PO's word („daj to rovno na produkciu").
