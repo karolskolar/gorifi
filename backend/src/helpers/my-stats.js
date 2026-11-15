@@ -37,8 +37,69 @@ export const PLACEHOLDER_CYCLE = '_placeholder';
 /** The label of a line whose coffee has no purpose at all. */
 export const OTHER_TYPE_LABEL = 'Ostatné';
 
+// ── „Káva na jednu šálku" (23 §UC-MS-006, PO 2026-11-14) ─────────────────────────
+// `friends.cup_grams` is the friend's OWN dose behind the cup estimate. The column is
+// NULL until the friend chooses one, and NULL means „the default" — which lives on the
+// screen (`frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS`), never in the row, so the
+// default can move without a back-fill. The two bounds below are mirrored there and
+// pinned EQUAL by `my-stats.spec.js` §1.
+export const CUP_GRAMS_MIN = 5;
+export const CUP_GRAMS_MAX = 30;
+
+const CUP_GRAMS_ERROR = {
+  error: `Gramáž na jednu šálku musí byť celé číslo od ${CUP_GRAMS_MIN} do ${CUP_GRAMS_MAX} g`,
+  field: 'cup_grams',
+};
+
+/**
+ * The `cup_grams` key of a profile PATCH body. Absent ⇒ `{ value: undefined }` (the
+ * column is untouched); an explicit `null` ⇒ `{ value: null }` (back to the default);
+ * an integer NUMBER inside the bounds ⇒ itself. Everything else — a numeric string, a
+ * float, `true`, `[15]`, `{}` — is `{ error, field }`: a 400, never a coercion and
+ * never a 500 (the unbindable-body rule).
+ */
+export function parseCupGrams(body) {
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'cup_grams')) {
+    return { value: undefined };
+  }
+  const raw = body.cup_grams;
+  if (raw === null) return { value: null };
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= CUP_GRAMS_MIN && raw <= CUP_GRAMS_MAX) {
+    return { value: raw };
+  }
+  return { ...CUP_GRAMS_ERROR };
+}
+
 /** `coffee_products.roastery`'s own column default — an unknown roastery reads as it. */
 export const DEFAULT_ROASTERY = 'Goriffee';
+
+// ── „Ušetrené oproti e-shopu" (23 §UC-MS-007, PO 2026-11-14) ─────────────────────
+// The saving is counted from what the friend paid for GORIFFEE coffee only — the
+// circle buys it at a discount off the roastery's e-shop price; Robo has no e-shop
+// price to compare with. This file publishes the BASE (`goriffee_total`); the percentage and the saving
+// itself are display arithmetic (`frontend/src/lib/my-stats.js eshopSaving()`), so the
+// PO's number has one home and moving it needs no back-fill.
+//
+// ⚠ A line is Goriffee by the SAME roastery the „Pražiareň" breakdown resolves for it
+// (catalogue row → the product's own column → the column default), never by a second
+// lookup. Anchored and case-insensitive, like `lib/roasters.js`; any other roastery —
+// Robo, or one this file has never heard of — is simply not in the base.
+const GORIFFEE = /^goriffee$/i;
+
+/** Is this (already resolved) roastery name the one the e-shop comparison is about? */
+export function isGoriffee(roastery) {
+  return typeof roastery === 'string' && GORIFFEE.test(roastery.trim());
+}
+
+/**
+ * What one line cost: the SNAPSHOT `order_items.price` × quantity — never re-priced
+ * from today's catalogue. A junk price is 0 (dropped, never guessed).
+ */
+export function lineMoney(price, quantity) {
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return 0;
+  if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) return 0;
+  return price * quantity;
+}
 
 const TYPE_LABELS = new Map(TOP_COFFEE_TYPES.map((t) => [t.key, t.label]));
 
@@ -77,7 +138,7 @@ const share = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 
  * @param {object}   input
  * @param {object[]} input.cycles   `{ id, name, type, status, created_at }` — EVERY round; filtered here.
  * @param {object[]} input.orders   the friend's `{ id, cycle_id, status, total, delivery_fee, submitted_at, created_at }` — every status.
- * @param {object[]} input.lines    the friend's `{ order_id, variant, quantity, coffee_id, product_name, product_purpose, product_roastery }`.
+ * @param {object[]} input.lines    the friend's `{ order_id, variant, quantity, price, coffee_id, product_name, product_purpose, product_roastery }`.
  * @param {object[]} input.catalog  `{ id, name, purpose, roastery }` — `coffee_products`.
  * @param {object}   input.ranking  `rankTopCoffees()`'s answer (the circle's Top N).
  */
@@ -112,6 +173,7 @@ export function computeMyStats({ cycles = [], orders = [], lines = [], catalog =
   const roasteries = new Map(); // name → grams
   const tastedNames = new Set(); // `${typeKey}|${entry name}` — what `circle` matches on
   let grams = 0;
+  let goriffeeMoney = 0; // what the friend paid for Goriffee COFFEE lines — the saving's base
 
   for (const line of lines) {
     const order = line ? countedOrders.get(line.order_id) : null;
@@ -155,6 +217,8 @@ export function computeMyStats({ cycles = [], orders = [], lines = [], catalog =
 
     const roastery = text(row ? row.roastery : null) || text(line.product_roastery) || DEFAULT_ROASTERY;
     roasteries.set(roastery, (roasteries.get(roastery) || 0) + g);
+    // Only a line that WEIGHS something got this far, so this is coffee, not a `unit`.
+    if (isGoriffee(roastery)) goriffeeMoney += lineMoney(line.price, line.quantity);
   }
 
   // Money and dates come from the ORDER row, once per order that ordered something.
@@ -248,6 +312,8 @@ export function computeMyStats({ cycles = [], orders = [], lines = [], catalog =
     since: dateOnly(since),
     grams,
     total,
+    // The part of `total` paid for Goriffee coffee — the base of „Ušetrené oproti e-shopu".
+    goriffee_total: roundMoney(goriffeeMoney),
     avg_total: ordersCount ? roundMoney(total / ordersCount) : 0,
     avg_grams: ordersCount ? Math.round(grams / ordersCount) : 0,
     packeta: {

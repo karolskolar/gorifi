@@ -44,7 +44,7 @@ router.get('/:friendId', (req, res) => {
     [friend.id]
   );
   const lines = db.all(
-    `SELECT oi.order_id, oi.variant, oi.quantity,
+    `SELECT oi.order_id, oi.variant, oi.quantity, oi.price,
             p.source_coffee_product_id AS coffee_id,
             p.name AS product_name, p.purpose AS product_purpose, p.roastery AS product_roastery
        FROM order_items oi

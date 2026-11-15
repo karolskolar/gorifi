@@ -34,15 +34,26 @@ import { kgLabel } from '@/lib/kg'
 import { fmtDate } from '@/lib/dates'
 import { coffeesLabel, distinctCoffeesWord, ordersLabel, ordersLocativeLabel } from '@/lib/plural'
 import {
-  CUP_GRAMS, STATS_TABS, cupsEstimate, fmtShare, packsCount, packsLabel, roundShortLabel, roundYear,
+  ESHOP_DISCOUNT_PCT, STATS_TABS, cupGramsOf, cupsEstimate, eshopSaving, fmtShare, packsCount, packsLabel,
+  roundShortLabel, roundYear,
 } from '@/lib/my-stats'
 
 const props = defineProps({
   friendId: { type: [String, Number], required: true },
   /** Which tab is open — a `STATS_TABS` key. The session owns it (the `?tab=` query). */
   tab: { type: String, default: 'orders' },
+  /**
+   * The friend's own dose per cup (`friends.cup_grams`, 23 §UC-MS-006) — `null` when
+   * never chosen, `undefined` until the session's profile hydrates. Read through
+   * `cupGramsOf()`, so both are the default. A PROP, not part of the statistics
+   * payload: the profile is its one writer, and a save there re-computes the card
+   * without a second request.
+   */
+  cupGrams: { type: Number, default: undefined },
 })
-const emit = defineEmits(['select'])
+// `edit-cup-grams`: the card's „Zmeniť gramáž" — the session opens the profile modal,
+// which is the setting's only home.
+const emit = defineEmits(['select', 'edit-cup-grams'])
 
 /** How many coffees „Najčastejšie objednávané" lists. */
 const TOP_COFFEES = 5
@@ -102,8 +113,14 @@ function onTabKey(event, index) {
 // „11.95 kg" → „11.95": the hero prints the unit in its own, smaller face. Sliced off
 // `kgLabel()` so the rounding keeps its one home.
 const kgNumber = (grams) => kgLabel(grams).replace(/ kg$/, '')
+// „223.27 EUR" → „223.27", for the same reason: `fmtEur()` keeps the format's one home.
+const eurNumber = (value) => fmtEur(value).replace(/ EUR$/, '')
 
 // ── Tab 1: the totals card ─────────────────────────────────────────────────────
+// „Ušetrené oproti e-shopu" (23 §UC-MS-007): the server publishes what was paid for
+// Goriffee coffee, `eshopSaving()` owns the discount and its formula. Robo is not in the base.
+const saving = computed(() => eshopSaving(stats.value?.goriffee_total))
+
 const ordersSub = computed(() => {
   const s = stats.value
   return s.orders_count >= s.rounds_count ? 'ani jedna vynechaná' : 'od prvej objednávky'
@@ -269,17 +286,30 @@ const streak = computed(() => {
             </div>
 
             <div>
-              <div class="ms-hero" data-testid="stats-kg">
-                <span class="ms-hero-n">{{ kgNumber(stats.grams) }}</span>
-                <span class="ms-hero-u">kg</span>
+              <!-- Weight / money. The „/" belongs to the WEIGHT group, so when the sum
+                   wraps under it on a narrow screen the slash ends the first line and
+                   never starts the second. -->
+              <div class="ms-hero-row">
+                <div class="ms-hero-w">
+                  <div class="ms-hero" data-testid="stats-kg">
+                    <span class="ms-hero-n">{{ kgNumber(stats.grams) }}</span>
+                    <span class="ms-hero-u">kg</span>
+                  </div>
+                  <span class="ms-hero-sep" aria-hidden="true">/</span>
+                </div>
+                <div class="ms-hero ms-hero-money" data-testid="stats-total">
+                  <span class="ms-hero-mn">{{ eurNumber(stats.total) }}</span>
+                  <span class="ms-hero-mu">EUR</span>
+                </div>
               </div>
-              <div class="ms-dim ms-hero-cap">kávy spolu v uzavretých objednávkach</div>
+              <div class="ms-dim ms-hero-cap">kávy a suma za ňu spolu v uzavretých objednávkach</div>
             </div>
 
             <div class="ms-grid">
-              <div class="ms-tile tint" data-testid="stats-total">
-                <div class="ms-tile-l">Spolu za kávu</div>
-                <div class="ms-tile-v">{{ fmtEur(stats.total) }}</div>
+              <div class="ms-tile tint" data-testid="stats-saving">
+                <div class="ms-tile-l">Ušetrené oproti <span class="ms-nb">e-shopu</span></div>
+                <div class="ms-tile-v">{{ fmtEur(saving) }}</div>
+                <div class="ms-tile-s">pri káve Goriffee</div>
               </div>
               <div class="ms-tile tint" data-testid="stats-orders">
                 <div class="ms-tile-l">Objednávky</div>
@@ -298,7 +328,7 @@ const streak = computed(() => {
               </div>
             </div>
 
-            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
+            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o {{ ESHOP_DISCOUNT_PCT }} % lacnejšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
             <p v-if="packetaNote" class="ms-note" data-testid="stats-packeta">{{ packetaNote }}</p>
           </section>
 
@@ -503,8 +533,9 @@ const streak = computed(() => {
             </svg>
             <div class="ms-cups-text">
               <div class="ms-kicker">Odhad šálok</div>
-              <div class="ms-cups-n">≈ {{ cupsEstimate(stats.grams) }}</div>
-              <div class="ms-cups-s">šálok z {{ kgLabel(stats.grams) }}, pri {{ CUP_GRAMS }} g kávy na šálku</div>
+              <div class="ms-cups-n" data-testid="stats-cups-n">≈ {{ cupsEstimate(stats.grams, cupGrams) }}</div>
+              <div class="ms-cups-s">šálok z {{ kgLabel(stats.grams) }}, pri {{ cupGramsOf(cupGrams) }} g kávy na šálku</div>
+              <button type="button" class="ms-cups-edit" data-testid="stats-cups-edit" @click="emit('edit-cup-grams')">Zmeniť gramáž</button>
             </div>
           </section>
         </template>
@@ -575,10 +606,23 @@ const streak = computed(() => {
 /* ── the totals card ── */
 /* The number scales with the screen and the unit may drop below it: a three-digit
    weight („123.45 kg") is 303 px wide at 88 px, wider than a 320 px screen's card. */
-.ms-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
-.ms-hero-n { font-family: var(--font-display); font-weight: 900; font-size: clamp(48px, 21vw, 88px); line-height: 0.8; min-width: 0; overflow-wrap: anywhere; }
-.ms-hero-u { font-family: var(--font-display); font-weight: 800; font-size: 36px; line-height: 1; }
+.ms-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+/* Weight / money on one baseline; the sum is the smaller of the two figures. Sized so
+   „25.15 kg / 940.63 EUR" stays on ONE line from 360 px up; longer figures wrap after
+   the slash. */
+.ms-hero-n { font-family: var(--font-display); font-weight: 900; font-size: clamp(40px, 14vw, 68px); line-height: 0.8; min-width: 0; overflow-wrap: anywhere; }
+.ms-hero-u { font-family: var(--font-display); font-weight: 800; font-size: clamp(20px, 6.4vw, 30px); line-height: 1; }
+.ms-hero-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.ms-hero-w { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.ms-hero-sep {
+  font-family: var(--font-display); font-weight: 500; font-size: clamp(22px, 7.4vw, 36px); line-height: 1;
+  opacity: 0.45;
+}
+.ms-hero-money { gap: 5px; }
+.ms-hero-mn { font-family: var(--font-display); font-weight: 900; font-size: clamp(22px, 7.4vw, 36px); line-height: 1; min-width: 0; overflow-wrap: anywhere; }
+.ms-hero-mu { font-family: var(--font-display); font-weight: 800; font-size: clamp(14px, 4.2vw, 20px); line-height: 1; }
 .ms-hero-cap { margin-top: 10px; font-size: 14px; line-height: 1.35; }
+.ms-nb { white-space: nowrap; }
 .ms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .ms-tile {
   min-width: 0;
@@ -705,4 +749,14 @@ const streak = computed(() => {
 .ms-cups-text { min-width: 0; }
 .ms-cups-n { font-family: var(--font-display); font-weight: 900; font-size: 56px; line-height: 0.9; margin-top: 2px; }
 .ms-cups-s { font-size: 13px; line-height: 1.35; margin-top: 4px; }
+/* A text button, but a real tap target: the padding carries the height, the margin
+   takes it back so the card does not grow by more than a line. */
+.ms-cups-edit {
+  display: inline-flex; align-items: center; min-height: 36px;
+  margin: 2px 0 -8px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: #fff; font: inherit; font-size: 13px; font-weight: 700; line-height: 1.35;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.ms-cups-edit:hover { color: var(--accent, #ff2d87); }
+.ms-cups-edit:focus-visible { outline: 2px solid var(--accent, #ff2d87); outline-offset: 3px; border-radius: 4px; }
 </style>

@@ -18,7 +18,7 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
 - Backend: `helpers/my-stats.js computeMyStats()` (PURE) + `routes/my-stats.js`
   (`GET /api/my-stats/:friendId`, `requireFriendOwner`). Frontend: `lib/my-stats.js`
   (display arithmetic, dependency-free), `PortalMyStats.vue` (the whole view), the session
-  owns which tab is open. No schema change, no write.
+  owns which tab is open. ~~No schema change, no write.~~ (One column since MS-T7, §12.)
 
 ### 2. The tab lives in the query, the view in the session
 
@@ -64,13 +64,14 @@ touching `helpers/my-stats.js`, `helpers/top-coffees-data.js`, `routes/my-stats.
 - Weight is PHYSICAL (`analytics.js variantToKg`), capsules and brew bags included — not
   the tier `volumeKg()`, which zeroes them. A friend who buys capsules bought coffee.
 - Money is `orders.total` once per order (goods only); the Packeta fee is reported in its
-  own sentence, never inside „Spolu za kávu" — the footnote says so.
+  own sentence, never inside ~~„Spolu za kávu"~~ the card's money (the hero's sum since
+  MS-T9, §18) — the footnote says so.
 - `rounds_count` starts at the friend's FIRST ordered round. Without that, a friend who
   joined in June reads „3 z 8" and looks like they skipped five orders they could not
   have made.
 - Guests are never read. Per-friend aggregates never include them (CLAUDE.md).
 - Packs: `grams ÷ 250`, „≈" when it does not divide (PO: 150 g / 200 g / 1 kg packs exist,
-  so a raw pack count is meaningless). Cups: 18 g, rounded to tens.
+  so a raw pack count is meaningless). Cups: ~~18 g~~ the friend's own dose (18 g until chosen — §12), rounded to tens.
 
 ### 5. Own figures vs module 22's D11
 
@@ -147,3 +148,207 @@ re-uses it): vy-form, impersonal, „objednávka" never „kolo", „uzavreté".
 - When to turn `MY_STATS_NEW_BADGE` (and module 22's `TOP_COFFEES_NEW_BADGE`) off.
 - The comparison with others (M6) — parked, nothing built.
 - The copy above is a draft until confirmed on staging.
+
+## MS-T7 / the friend's own dose per cup (`task/cup-grams`, 2026-11-14)
+
+### 12. Why, and what was decided
+
+A member read „≈ 350 šálok … pri 18 g kávy na šálku" and answered „niektoré som robil z 15 g,
+takže som asi bližšie k 400". PO: make it an optional profile setting, pick a default. Decided
+(23 M9, §UC-MS-006):
+
+- **Default stays 18 g** — the shipped figure, so no friend's number moved on deploy. It has ONE
+  home, `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS`; the server stores no default.
+- **`friends.cup_grams INTEGER`, NULL = never chosen.** No DEFAULT and no back-fill on purpose: a
+  stored 18 would freeze every friend at today's default, and a later default change could not
+  reach them.
+- **5–30 g, whole numbers.** A float or a numeric string is a 400, not a rounding: the stepper
+  only ever sends an integer, so anything else is not this UI.
+
+### 13. Where each half lives
+
+- Bounds + `parseCupGrams(body)` → `backend/src/helpers/my-stats.js` (pure, so §1 imports it with
+  plain `node`); mirrored as `MIN_CUP_GRAMS`/`MAX_CUP_GRAMS` in the display lib and pinned EQUAL.
+  `parseCupGrams` returns `{value: undefined}` for an absent key — including a non-object body and
+  an INHERITED key — `{value: null}`, `{value: n}`, or a fresh `{error, field}`.
+- ONE writer: `PATCH /friends/:id/profile`. The check sits before every write of the request, so
+  `{name, cup_grams: 4}` changes neither column (pinned by reading the row back). The admin PATCH
+  ignores the key (pinned). §1 walks `backend/src` in SOURCE: the only file that writes the column
+  is `routes/friends.js`, and `routes/my-stats.js` never mentions it.
+- The value reaches the card as a PROP (`:cup-grams="props.friend?.cup_grams ?? undefined"`), not
+  through the stats payload: the friend object is already hydrated, `FriendPortal.vue
+  onProfileSaved` already merges the PATCH answer, and the ~~15-key~~ payload pin stays closed (16 keys since MS-T9, §19). The
+  e2e counts stats requests around a save: exactly one.
+
+### 14. Traps
+
+- **The delta rule is what keeps NULL.** The modal seeds the stepper with `cupGramsOf(stored)`,
+  i.e. 18 for a friend who never chose. Sending the field on every save would write 18 into the
+  row the first time such a friend fixes a phone number. The payload carries `cup_grams` only when
+  it differs from the open-time value (same shape as the WhatsApp checkbox, 21 §UC-WA-003).
+  Consequence, accepted: a friend on NULL cannot store an explicit 18 — it would read the same.
+- `NeoStepper` has no `max` prop: the ceiling is `:inc-disabled="value >= MAX_CUP_GRAMS"`, which
+  the component guards in JS too (a dispatched click on the disabled „+" is pinned as a no-op).
+- The stepper is not an `<input>`, so `portal-profile-modal.spec.js`'s input-id ORDER pin did not
+  move; its `.field-help` count did (6 → 7, a sanctioned edit with the new string pinned).
+- „Zmeniť gramáž" opens the profile modal on a CLICK, so it is not a self-raising overlay: 18
+  §UC-PI-015's ten mounts / eight terms are untouched.
+- A text button in a card is ~18 px tall by itself. It is `inline-flex; min-height: 36px` with a
+  negative bottom margin so the card does not grow; the 320 px test pins height ≥ 32.
+
+### 15. Verification
+
+- `my-stats.spec.js` 58 tests (was 49): §1 +5 (default, own dose, bounds EQUAL, parser shapes, the
+  source one-writer walk), §2 +1 (the route end to end), §3e +4 (card → profile → save → recount;
+  floor/ceiling; untouched field keeps NULL; 320 px).
+- Targeted batch, one worker, 11 files (`portal-profile-modal, whatsapp-schema,
+  google-auth-schema, guest-standing-link, portal-vocabulary, portal-fidelity, api-security,
+  nonstring-body-shape, friends-consolidation, portal-appbar, portal-history`): **681 passed,
+  33 skipped** (22 standing-link + 11 profile auto-open, both PARKED), files that ran reconciled
+  against the list. The full suite was NOT run.
+
+### 16. Open for the PO
+
+- The copy („Káva na jednu šálku", the help line, „Zmeniť gramáž") is a draft until confirmed.
+- 18 g as the default: say so if 15 g (or another dose) fits the circle better — one line.
+
+## MS-T7a / a dose-only save needs no phone (`task/cup-grams`, 2026-11-14)
+
+### 17. The bug the PO found on staging, and why no test saw it
+
+- **Report:** „Ak mením počet gramov, tak sa mi neaktivuje tlačidlo uložiť." The stepper worked,
+  „Uložiť" stayed disabled, the setting could not be stored.
+- **Cause:** not the new row. „Mobil *" is REQUIRED since PI-T10 (18 §UC-PI-015 row 3) and the
+  button was `!name || !phone || saving`. A friend with no phone on file therefore cannot save
+  ANYTHING in the modal until they type one — acceptable for contact edits, fatal for an
+  optional setting. **Measured:** staging 31 of 32 active friends have no phone, PRODUCTION
+  **44 of 87**. Half the circle would have met a dead button.
+- **Why MS-T7's 58 tests were green:** every fixture friend is created WITH a phone
+  (`ensureUiFriend()` → `'0900 000 232'`) — and that is the house rule (CLAUDE.md, the PI-T10
+  fixture fact), because a phone-less fixture cannot save the form. The rule that keeps
+  fixtures saveable is exactly what hid the population that cannot save. ⚠ A new field in the
+  profile modal needs ONE test with a phone-less friend, or it is tested only for the half of
+  the circle that never has the problem.
+- **Fix (the narrow one):** `profileDoseOnly` = the dose differs from the open-time value AND
+  name / Mobil / E-mail / Packeta / the WhatsApp box all equal theirs; `profileCanSave` =
+  `name && (phone || profileDoseOnly)`. The button's `disabled` and `saveProfile()`'s guard
+  read that ONE computed. The payload is then `{ name, cup_grams }` — the phone key is absent,
+  and the route's `phone !== undefined && !phone` 400 fires only on a PRESENT key, so the
+  backend is untouched. Rejected: dropping the required phone (the PO's PI-T10 rule, and the
+  WhatsApp module wants the number) and „type a phone first" (leaves the feature dead for 44
+  people who were asked for nothing).
+- ⚠ **The exception is deliberately not „any optional field"**: Packeta or the WhatsApp box
+  changed beside the dose ⇒ Mobil is required again. Widening it is a PO call (it would be the
+  end of §UC-PI-015 row 3 in practice), not a refactor.
+- **Test:** `my-stats.spec.js` §3e „a friend with NO phone on file can save the dose" — the
+  ADMIN PATCH clears the phone (the only route that may), restored in `finally`; asserts
+  disabled at open (non-vacuity), enabled after one stepper click, disabled again with a
+  Packeta or a name edit beside it and when the dose returns to its open-time value, the wire
+  body `[{ name, cup_grams: 17 }]`, the recount, and that the row still has no phone. ⚠ The
+  fixture friend is SHARED by the describe and an earlier test leaves a Packeta address on it:
+  „back to what it was" must be the field's open-time `inputValue()`, never a typed `''` (the
+  first draft reddened on exactly that — the test, not the product).
+- **Verification:** `my-stats`, `portal-profile-modal`, `whatsapp-schema`, one worker: **124
+  passed, 11 skipped** (the PARKED auto-open tests), files reconciled. The pre-fix code was not
+  re-built to watch the new test go red; by construction its first `toBeEnabled()` cannot pass
+  on `!phone ⇒ disabled`. Full suite NOT run.
+
+## MS-T9 / „Ušetrené oproti e-shopu" + the money in the hero (`task/eshop-saving`, 2026-11-14)
+
+### 18. What the PO asked for, and the one thing to confirm
+
+- **Request:** the top-left tile („Spolu za kávu") becomes „how much this friend saved against
+  the e-shop"; the total money moves up beside the total weight („váha, nejaké lomítko, suma");
+  the other three tiles stay. Rule as given: „všetka káva z Goriffee je v e-shope o 30 %
+  drahšia, na Robovu kávu sa to nevzťahuje".
+- ~~**Formula shipped:** saving = 30 % of what the friend paid for Goriffee coffee (e-shop =
+  paid × 1.30). ⚠ **Open for the PO:** if the truth is „the circle pays 30 % LESS than the
+  e-shop", the e-shop price is paid ÷ 0.7 and the saving ≈ 42.9 % of paid — for 223.27 EUR
+  that is 95.69 EUR instead of 66.98 EUR. That is a change of `eshopSaving()`'s formula, not of
+  `ESHOP_MARKUP_PCT`.~~ **→ ANSWERED 2026-11-15, the discount reading: §22.** The friend margin tiers (30/35/40 %, `helpers/analytics.js`) are a
+  DIFFERENT number — never wire the two together.
+- **Split:** the server publishes the BASE (`goriffee_total`), the display lib owns the
+  percentage. A percentage change is then a frontend-only deploy, and the payload carries a
+  fact („paid for Goriffee coffee") instead of a claim.
+
+### 19. `goriffee_total` — what is in it
+
+- Summed from LINES (`order_items.price × quantity`, the snapshot — never re-priced from
+  today's catalogue), so the route's lines SELECT gained `oi.price`. `total` is still
+  `orders.total` once per order (M7): two sources on purpose, and nothing asserts
+  `goriffee_total ≤ total` — do not add that assertion, an order total that was ever not the
+  sum of its lines would break it for no user-visible reason.
+- **Which line is Goriffee** = the roastery the „Pražiareň" breakdown already resolves
+  (catalogue row → the line's product roastery → the `'Goriffee'` default), matched by
+  `isGoriffee()` — trimmed, case-insensitive, EXACT. ⚠ The breakdown itself keeps roastery
+  names AS WRITTEN (a product stored as `goriffee` is its own entry there, pre-existing);
+  only the money rule folds case. The first draft of the test asserted the breakdown's name
+  list and reddened on exactly that — the test, not the product.
+- Only WEIGHING lines count: a `unit` line is priceable but is not coffee, so it is in
+  `total` and not in `goriffee_total`. A roastery-less product falls to the default, i.e.
+  COUNTS as Goriffee — the same answer the breakdown gives.
+- `lineMoney()` returns 0 for a non-number, a non-finite or a non-positive price/quantity —
+  bad data can only under-state the saving, never inflate it.
+- `eshopSaving()` works in whole cents (~~`Math.round(n × 100) × 30 / 100`, so 223.27 → 66.98~~
+  → §22: `Math.round(Math.round(n × 100) × 30 / 70) / 100`, so 223.27 → 95.69)
+  with no float tail; pinned with ~~four~~ six amounts in §1.
+- The payload is 16 keys; `PAYLOAD_KEYS` in the spec is the closed list.
+
+### 20. The hero: measured, not eyeballed
+
+- First idea (a negative-margin gutter with a `::before` slash and `overflow-x: clip`) was
+  dropped before building: the spec's `expectNoOverflow` reds on any element with
+  `rect.left < -0.5`, which is what a pulled-back row is.
+- Shipped: `.ms-hero-row` (flex, wrap, baseline) = `.ms-hero-w` (weight + the slash) +
+  `.ms-hero-money`. The slash belongs to the weight group so a wrapped money line never
+  starts with it.
+- ⚠ **The first sizes wrapped at every phone width.** With the old hero size
+  (`clamp(48px, 21vw, 88px)`) and money at `clamp(30px, 10vw, 44px)`, „25.15 kg / 940.63
+  EUR" put the money UNDER the weight at 320, 360, 390 and 430 px. Shipped sizes: weight
+  `clamp(40px, 14vw, 68px)`, money `clamp(22px, 7.4vw, 36px)`, 8 px gaps. Re-measured: one
+  line at 320 px for the largest real friend (money's right edge 284 of 285 px — ONE pixel
+  of room, so a bigger font or gap there needs a re-measure) and for typical figures at
+  320/360/390; the HOSTILE mock (123.45 kg / 12 345.67 EUR) wraps after the slash with
+  `scrollWidth == clientWidth`.
+- The hero number is therefore SMALLER than it was on production (68 px cap instead of 88) —
+  the price of two figures on one line; a PO call if the big number is missed.
+- `stats-total` is the SAME testid on a different element (the tile → the hero). It now
+  reads „162.40 EUR" split over two spans — pin it with a `\s*` regex, not an exact string.
+
+### 21. Verification
+
+- `my-stats.spec.js` (63 tests: four new §1 tests — the two guards, the Goriffee-only sum,
+  the resolved roastery, `eshopSaving`; §2 `goriffee_total` on the real route; §3b the hero
+  row, the caption, the tile order + copy, the footnote; the 320 px one-line pin) +
+  `portal-vocabulary.spec.js`, one worker: **99 passed**; after the 320 px pin was added,
+  `my-stats.spec.js` alone again: **63 passed**. Files reconciled. Full suite NOT run.
+- The pre-change build was not re-run against the new tests; the §3b pins name elements
+  (`stats-saving`, `.ms-hero-row`) that did not exist before, so they cannot pass on it.
+
+## MS-T9a / the saving is a 30 % DISCOUNT off the e-shop price (`task/eshop-saving`, 2026-11-15)
+
+### 22. The PO's answer, and what a „30 %" sentence does not tell you
+
+- **PO 2026-11-15:** „Na podpultovke máme aplikovanú zľavu 30 % z ceny na e-shope. Takže asi
+  je to tá druhá možnosť." The first wording („v e-shope o 30 % drahšia", 2026-11-14) was the
+  same fact said loosely; §18 shipped it literally and flagged the other reading, which is
+  the true one.
+- **Formula now:** the friend paid 70 % of the e-shop price ⇒ e-shop = paid ÷ 0.7 ⇒
+  saving = paid × 30 / 70 ≈ 42.86 % of paid. 223.27 EUR → **95.69 EUR** (was 66.98),
+  100 → 42.86, 70 → 30. In code: `Math.round(Math.round(n * 100) * PCT / (100 - PCT)) / 100`
+  — cents first, ONE division, one rounding.
+- **Rename, not just a new body:** `ESHOP_MARKUP_PCT` → `ESHOP_DISCOUNT_PCT`. The old name
+  described the retired reading; §1 pins that the old export is `undefined`, so a
+  half-reverted lib reds instead of quietly computing 30 % of paid again.
+- **The general trap:** „X % dearer" and „X % cheaper" are the same sentence only at X = 0.
+  A percentage needs its BASE named before it becomes a formula — ask which price the 30 %
+  is taken from. The spec now spells the base out (23 §UC-MS-007 item 5a).
+- **Footnote** (PO draft): „Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o
+  30 % lacnejšia – káva Robo sa do nej neráta." — states the discount, the PO's own framing.
+- **Scope:** frontend lib + the view's import/footnote + a comment in the backend helper; the
+  payload (`goriffee_total`) did not move — which is what the §18 base/percentage split was for.
+- **Verification:** `my-stats.spec.js` (63) + `portal-vocabulary.spec.js` (36), one worker,
+  on a rebuilt gate frontend — **99 passed**, files reconciled. Full suite NOT run.
+- **Shipped together:** MS-T7, MS-T7a, MS-T9 and MS-T9a were merged `--no-ff` into `main` and
+  deployed to production on the PO's word of 2026-11-15 („oprav a nasaď rovno na produkciu
+  a merge to všetko").

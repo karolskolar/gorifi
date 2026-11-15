@@ -2393,6 +2393,7 @@ An earlier batch also measured the blast radius honestly rather than predicting 
 of the card-login population reddened 14 `google-auth` tests at a 2-minute actionability
 timeout each, and two files more (`portal-appbar`, `portal-session-boundary`) reddened for
 a DIFFERENT reason — not the auto-open but „Uložiť" being disabled on a phone-less friend
+(⚠ since 2026-11-14 with ONE exception, a dose-only save — learnings 17 §17)
 under a `signIn()` RESTORE. ⚠ That second failure mode is worth naming: **a required field
 reaches restore-based specs too**, even though the auto-open does not.
 

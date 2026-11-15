@@ -11,6 +11,7 @@ import { balancePaymentBlock } from '../helpers/payment.js';
 // WA-T1 (21 §UC-WA-002): `phone_e164` is DERIVED at every phone writer in this file
 // (admin POST /, admin PATCH /:id, friend PATCH /:id/profile) — never computed here.
 import { toE164 } from '../helpers/phone.js';
+import { parseCupGrams } from '../helpers/my-stats.js';
 // 19 §UC-GL-001 + PO 2026-09-19 — the admin half of the STANDING guest link. The same
 // payload composers the host routes in guest-links.js use: one helper, two guards.
 import { standingPayload, regeneratedPayload, sendStanding } from '../helpers/standing-link.js';
@@ -1501,6 +1502,16 @@ router.patch('/:id/profile', (req, res) => {
     return res.status(400).json({ error: optIn.error, field: optIn.field });
   }
 
+  // 23 §UC-MS-006 — the friend's own dose behind the cup estimate („Káva na jednu
+  // šálku"). An integer inside `helpers/my-stats.js`'s bounds, or `null` = back to the
+  // default; checked BEFORE any write like every other rule here. Not a contact field
+  // and not consent, so it stays outside the gate above — it changes one sentence on
+  // the friend's own statistics and nothing else reads it.
+  const cupGrams = parseCupGrams(req.body);
+  if (cupGrams.error) {
+    return res.status(400).json({ error: cupGrams.error, field: cupGrams.field });
+  }
+
   // ⚠ 18 §UC-PI-015 + PO 2026-09-19 („Packeta address server bound = add 160") —
   // the FIRST length rule this column has ever had, and it is deliberately NOT in
   // `ADMIN_FRIEND_FIELDS`. `friends.packeta_address` has exactly ONE writer in
@@ -1556,10 +1567,16 @@ router.patch('/:id/profile', (req, res) => {
     db.prepare('UPDATE friends SET whatsapp_opt_in = ? WHERE id = ?').run(optIn.value, friendId);
   }
 
+  if (cupGrams.value !== undefined) {
+    db.prepare('UPDATE friends SET cup_grams = ? WHERE id = ?').run(cupGrams.value, friendId);
+  }
+
   // WA-T1: `whatsapp_opt_in` + `phone_e164` join the answer — the portal MERGES this
   // object into its `currentFriend` (`FriendPortal.vue onProfileSaved`), so a key
   // missing here would leave the next modal open seeded from the stale value.
-  const updated = db.prepare('SELECT id, name, uid, packeta_address, phone, email, phone_e164, whatsapp_opt_in FROM friends WHERE id = ?').get(friendId);
+  // 23 §UC-MS-006: `cup_grams` rides the same merge — the cup estimate re-computes off
+  // `currentFriend` the moment the modal closes, with no second request.
+  const updated = db.prepare('SELECT id, name, uid, packeta_address, phone, email, phone_e164, whatsapp_opt_in, cup_grams FROM friends WHERE id = ?').get(friendId);
   res.json(updated);
 });
 
