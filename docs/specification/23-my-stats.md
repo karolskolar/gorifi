@@ -9,6 +9,8 @@
 > (2026-11-14): `friends.cup_grams`, written by the existing profile PATCH. Still no new route.
 > ⚠ M10 / UC-MS-007 (2026-11-14) changed the first tab's card: the money moved into the hero
 > beside the weight and the top-left tile is „Ušetrené oproti e-shopu". Payload 15 → 16 keys.
+> ⚠ M10's formula was corrected 2026-11-15 (MS-T9a): a 30 % DISCOUNT off the e-shop price,
+> saving = paid × 30 / 70 — not 30 % of paid.
 > Out of scope (PO 2026-11-14): any comparison with other friends („porovnanie s ostatnými"
 > — parked, not built), an admin surface, guests, bakery, export, caching, history older
 > than the data (nothing is stored; everything is computed on request).
@@ -32,7 +34,7 @@
 | M7 | **Money = goods only.** `total` sums `orders.total` (never `delivery_fee`); the Packeta fees are reported separately, in one sentence under the card. |
 | M8 | **Guests never count** — these are per-friend figures (CLAUDE.md, guest aggregates). |
 | M9 | **The dose per cup is the friend's own** (PO 2026-11-14, after a member's „niektoré som robil z 15 g"): an optional profile setting „Káva na jednu šálku", a whole number **5–30 g**, stored in `friends.cup_grams`. NULL = never chosen = the default **18 g** (the shipped figure, so nobody's number moved). UC-MS-006. |
-| M10 | **„Ušetrené oproti e-shopu"** (PO 2026-11-14): „všetka káva, ktorú si človek kúpil z Goriffee, je v e-shope o 30 % drahšia. Na Robovu kávu sa to nevzťahuje." So saving = e-shop price − paid = **30 % of what the friend paid for Goriffee coffee**; Robo (and any other roastery) is outside it. The tile takes the top-left place of „Spolu za kávu", and the total money moves into the hero beside the weight („{kg} kg / {sum} EUR"). The other three tiles stay. UC-MS-007. ⚠ Read as stated — „30 % dearer in the e-shop". If the circle price were instead a 30 % DISCOUNT off the e-shop price, the saving would be paid ÷ 0.7 − paid ≈ 43 % of paid; that is a different formula, not a different constant (PO to confirm). |
+| M10 | **„Ušetrené oproti e-shopu"** (PO 2026-11-14): „všetka káva, ktorú si človek kúpil z Goriffee, je v e-shope o 30 % drahšia. Na Robovu kávu sa to nevzťahuje." ~~So saving = e-shop price − paid = **30 % of what the friend paid for Goriffee coffee**~~ **— SUPERSEDED, PO 2026-11-15: „Na podpultovke máme aplikovanú zľavu 30 % z ceny na e-shope." The 30 % is a DISCOUNT off the E-SHOP price, so the friend paid 70 % of it: saving = e-shop price − paid = paid ÷ 0.7 − paid = **paid × 30 / 70** (≈ 42.86 % of what the friend paid for Goriffee coffee; 223.27 EUR → 95.69 EUR).** Robo (and any other roastery) is outside it. The tile takes the top-left place of „Spolu za kávu", and the total money moves into the hero beside the weight („{kg} kg / {sum} EUR"). The other three tiles stay. UC-MS-007. ~~⚠ Read as stated — „30 % dearer in the e-shop" … (PO to confirm).~~ Confirmed the other way 2026-11-15 (MS-T9a): a different FORMULA, the same 30. |
 
 ## Data rules
 
@@ -108,9 +110,11 @@ plain `node`):
 - `cupsEstimate(grams, cupGrams)` — ~~`grams ÷ 18`~~ `grams ÷ cupGramsOf(cupGrams)`, rounded to tens (to a
   whole cup under ten). `cupGramsOf()` = the friend's dose when it is a whole number in
   `MIN_CUP_GRAMS..MAX_CUP_GRAMS`, else `DEFAULT_CUP_GRAMS` (18) — the default's ONE home (M9).
-- `ESHOP_MARKUP_PCT` (30) + `eshopSaving(goriffeeTotal)` — M10: that percentage OF the base,
-  in whole cents (223.27 → 66.98); anything that is not a positive number saves 0. The
-  percentage's ONE home — the server publishes no saving and no percentage.
+- ~~`ESHOP_MARKUP_PCT` (30) … that percentage OF the base (223.27 → 66.98)~~
+  `ESHOP_DISCOUNT_PCT` (30) + `eshopSaving(goriffeeTotal)` — M10 as corrected 2026-11-15:
+  `base × PCT / (100 − PCT)`, in whole cents with ONE rounding (223.27 → 95.69, 100 → 42.86,
+  70 → 30); anything that is not a positive number saves 0. The percentage's AND the
+  formula's ONE home — the server publishes no saving and no percentage.
 - `roundShortLabel(name, date)` — the bar's label: the month read from the round's NAME
   (Slovak stems, any case form → „Jan" … „Dec"), else the short date `D. M.`.
 - `roundYear(name, date)` — a four-digit year in the name wins, else the date's year.
@@ -131,7 +135,7 @@ plain `node`):
 | The dose per cup: the ONE writer | `backend/src/routes/friends.js` `PATCH /:id/profile` |
 | The dose per cup: the default (18 g) | `frontend/src/lib/my-stats.js DEFAULT_CUP_GRAMS` — the server stores none |
 | The e-shop comparison: which lines are Goriffee coffee, the base sum | `backend/src/helpers/my-stats.js` (`isGoriffee`, `lineMoney`, `goriffee_total`) |
-| The e-shop comparison: the percentage (30) and the saving | `frontend/src/lib/my-stats.js` (`ESHOP_MARKUP_PCT`, `eshopSaving`) — the server stores none |
+| The e-shop comparison: the discount (30 % off the e-shop price) and the saving | `frontend/src/lib/my-stats.js` (~~`ESHOP_MARKUP_PCT`~~ `ESHOP_DISCOUNT_PCT`, `eshopSaving`) — the server stores none |
 | The whole view (heading, tabs, three panels) | `frontend/src/components/PortalMyStats.vue` |
 | Which tab is open, the history list's state | `frontend/src/views/FriendPortalSession.vue` (module 18's session rule) |
 | Slovak count forms | `frontend/src/lib/plural.js` (`coffeesLabel`, `distinctCoffeesWord`, `ordersLocativeLabel`) |
@@ -253,13 +257,19 @@ plain `node`):
    e-shopu" („e-shopu" never breaks at its hyphen), value `fmtEur(eshopSaving(goriffee_total))`,
    sub-line „pri káve Goriffee". A friend with no Goriffee coffee reads „0.00 EUR" — the
    tile is never hidden, the grid stays 2 × 2. The other three tiles are unchanged.
-4. **Footnote**, one added sentence: „Úspora je rozdiel oproti e-shopu, kde je káva Goriffee
-   o {ESHOP_MARKUP_PCT} % drahšia – káva Robo sa do nej neráta.".
+4. **Footnote**, one added sentence: ~~„Úspora je rozdiel oproti e-shopu, kde je káva Goriffee
+   o {ESHOP_MARKUP_PCT} % drahšia – káva Robo sa do nej neráta."~~ „Úspora je rozdiel oproti
+   cene v e-shope: káva Goriffee je tu o {ESHOP_DISCOUNT_PCT} % lacnejšia – káva Robo sa do nej
+   neráta." (PO draft, MS-T9a — the sentence states the DISCOUNT, which is the PO's own framing).
 5. **What it is not.** Not a price lookup — no e-shop price is stored or fetched; it is the
    PO's flat rule over what the friend paid. Not a comparison between friends (M6 holds).
    Not a ledger figure. The percentage is one constant in the display lib; the server
-   publishes only the base, so changing the percentage never needs a deploy of the API. The
-   „discount" reading of M10 would be a formula change in the same function.
+   publishes only the base, so changing the percentage never needs a deploy of the API. ~~The
+   „discount" reading of M10 would be a formula change in the same function.~~ It WAS exactly
+   that (MS-T9a, 2026-11-15): one function, one constant renamed, no payload change.
+5a. **The formula, spelled out.** e-shop price = paid ÷ (1 − 0.30); saving = e-shop price −
+   paid = paid × 30 / 70. ⚠ NOT „30 % of paid": a 30 % discount off the HIGHER price is
+   42.86 % of the LOWER one. `eshopSaving(70)` = 30 is the round case that shows it.
 6. Copy is a PO draft („Ušetrené oproti e-shopu", „pri káve Goriffee", the caption, the
    footnote sentence).
 
@@ -288,8 +298,10 @@ render inside `data-user-copy`.
   session wiring, the drawer row · MS-T4 UI e2e + the moved pins · MS-T5 docs.
 - MS-T7a the dose-only save without a phone (UC-MS-006 item 6)
 - MS-T9 „Ušetrené oproti e-shopu" + the money in the hero (UC-MS-007): `goriffee_total`
-  (helper + the route's `oi.price`), `ESHOP_MARKUP_PCT` / `eshopSaving`, the card, §1/§2/§3b
+  (helper + the route's `oi.price`), ~~`ESHOP_MARKUP_PCT`~~ / `eshopSaving`, the card, §1/§2/§3b
   tests + the 320 px one-line pin.
+- MS-T9a the saving formula corrected to the 30 % DISCOUNT reading (M10, PO 2026-11-15):
+  `ESHOP_DISCOUNT_PCT`, `paid × 30 / 70`, the footnote sentence, the §1/§3b pins.
 - MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the
   card's prop + „Zmeniť gramáž", §1/§2/§3e tests, `portal-profile-modal`'s `.field-help` count 6 → 7.
 

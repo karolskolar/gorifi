@@ -34,7 +34,7 @@ import { kgLabel } from '@/lib/kg'
 import { fmtDate } from '@/lib/dates'
 import { coffeesLabel, distinctCoffeesWord, ordersLabel, ordersLocativeLabel } from '@/lib/plural'
 import {
-  ESHOP_MARKUP_PCT, STATS_TABS, cupGramsOf, cupsEstimate, eshopSaving, fmtShare, packsCount, packsLabel,
+  ESHOP_DISCOUNT_PCT, STATS_TABS, cupGramsOf, cupsEstimate, eshopSaving, fmtShare, packsCount, packsLabel,
   roundShortLabel, roundYear,
 } from '@/lib/my-stats'
 
@@ -118,7 +118,7 @@ const eurNumber = (value) => fmtEur(value).replace(/ EUR$/, '')
 
 // ── Tab 1: the totals card ─────────────────────────────────────────────────────
 // „Ušetrené oproti e-shopu" (23 §UC-MS-007): the server publishes what was paid for
-// Goriffee coffee, `eshopSaving()` owns the percentage. Robo is not in the base.
+// Goriffee coffee, `eshopSaving()` owns the discount and its formula. Robo is not in the base.
 const saving = computed(() => eshopSaving(stats.value?.goriffee_total))
 
 const ordersSub = computed(() => {
@@ -328,7 +328,7 @@ const streak = computed(() => {
               </div>
             </div>
 
-            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti e-shopu, kde je káva Goriffee o {{ ESHOP_MARKUP_PCT }} % drahšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
+            <p class="ms-foot" data-testid="stats-footnote">Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o {{ ESHOP_DISCOUNT_PCT }} % lacnejšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.</p>
             <p v-if="packetaNote" class="ms-note" data-testid="stats-packeta">{{ packetaNote }}</p>
           </section>
 

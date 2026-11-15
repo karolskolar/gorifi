@@ -223,13 +223,16 @@ test.describe('§1 the pure homes of the figures', () => {
     expect(robo.goriffee_total, 'a Robo-only friend has no e-shop comparison').toBe(0)
   })
 
-  test('eshopSaving: the e-shop is ESHOP_MARKUP_PCT % dearer, so that share of the Goriffee spend was saved — in whole cents', () => {
-    expect(L.ESHOP_MARKUP_PCT).toBe(30)
-    expect(L.eshopSaving(223.27)).toBe(66.98)
-    expect(L.eshopSaving(100)).toBe(30)
-    expect(L.eshopSaving(0.1)).toBe(0.03)
-    expect(L.eshopSaving(162.4)).toBe(48.72)
-    expect(L.eshopSaving('10')).toBe(3)
+  test('eshopSaving: the price here is ESHOP_DISCOUNT_PCT % off the E-SHOP price, so the saving is paid × 30 / 70 — in whole cents', () => {
+    expect(L.ESHOP_DISCOUNT_PCT).toBe(30)
+    expect(L.ESHOP_MARKUP_PCT, 'the „30 % dearer" reading is retired with its name (PO 2026-11-15)').toBeUndefined()
+    expect(L.eshopSaving(223.27)).toBe(95.69)
+    // 100 EUR paid = 70 % of 142.86 EUR in the e-shop: 42.86 saved, NOT 30.
+    expect(L.eshopSaving(100)).toBe(42.86)
+    expect(L.eshopSaving(70), 'the round case: 100 EUR in the e-shop').toBe(30)
+    expect(L.eshopSaving(0.1)).toBe(0.04)
+    expect(L.eshopSaving(162.4)).toBe(69.6)
+    expect(L.eshopSaving('10')).toBe(4.29)
     for (const junk of [0, -5, NaN, null, undefined, 'abc', {}, Infinity]) {
       expect(L.eshopSaving(junk), String(junk)).toBe(0)
     }
@@ -1199,12 +1202,13 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(card).toContainText('kávy a suma za ňu spolu v uzavretých objednávkach')
     await expect(card, 'the old money tile is gone').not.toContainText('Spolu za kávu')
 
-    // Top-left tile: 30 % of the GORIFFEE spend (121.30), not of the whole 162.40.
+    // Top-left tile: the 30 % e-shop discount on the GORIFFEE spend (121.30 × 30 / 70),
+    // not on the whole 162.40.
     const tiles = card.locator('.ms-grid > .ms-tile')
     await expect(tiles).toHaveCount(4)
     await expect(tiles.first()).toHaveAttribute('data-testid', 'stats-saving')
     await expect(page.getByTestId('stats-saving')).toContainText('Ušetrené oproti e-shopu')
-    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('36.39 EUR')
+    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('51.99 EUR')
     await expect(page.getByTestId('stats-saving')).toContainText('pri káve Goriffee')
     await expect(page.getByTestId('stats-orders')).toContainText('3 z 4')
     await expect(page.getByTestId('stats-orders')).toContainText('od prvej objednávky')
@@ -1216,7 +1220,7 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(page.getByTestId('stats-avg')).toContainText('1.38 kg na objednávku')
 
     await expect(page.getByTestId('stats-footnote')).toHaveText(
-      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti e-shopu, kde je káva Goriffee o 30 % drahšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
+      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o 30 % lacnejšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
     )
     await expect(page.getByTestId('stats-packeta')).toHaveText('Packeta: 2 × 3.20 EUR = 6.40 EUR navyše, do súm vyššie sa neráta.')
   })
@@ -1228,9 +1232,9 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(page.getByTestId('stats-orders')).toContainText('2 z 2')
     await expect(page.getByTestId('stats-orders')).toContainText('ani jedna vynechaná')
     await expect(page.getByTestId('stats-packs').locator('.ms-tile-v')).toHaveText('7')
-    // Goriffee only ⇒ the saving is 30 % of everything paid.
+    // Goriffee only ⇒ the saving is counted from everything paid (61.08 × 30 / 70).
     await expect(page.getByTestId('stats-total')).toHaveText(/^\s*61\.08\s*EUR\s*$/)
-    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('18.32 EUR')
+    await expect(page.getByTestId('stats-saving').locator('.ms-tile-v')).toHaveText('26.18 EUR')
     await expect(page.getByTestId('stats-packeta')).toHaveText('Packeta: 6.70 EUR navyše (v 2 objednávkach), do súm vyššie sa neráta.')
   })
 

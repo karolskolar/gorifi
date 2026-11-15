@@ -75,8 +75,8 @@ export const DEFAULT_ROASTERY = 'Goriffee';
 
 // ── „Ušetrené oproti e-shopu" (23 §UC-MS-007, PO 2026-11-14) ─────────────────────
 // The saving is counted from what the friend paid for GORIFFEE coffee only — the
-// roastery's e-shop sells the same coffee dearer; Robo has no e-shop price to compare
-// with. This file publishes the BASE (`goriffee_total`); the percentage and the saving
+// circle buys it at a discount off the roastery's e-shop price; Robo has no e-shop
+// price to compare with. This file publishes the BASE (`goriffee_total`); the percentage and the saving
 // itself are display arithmetic (`frontend/src/lib/my-stats.js eshopSaving()`), so the
 // PO's number has one home and moving it needs no back-fill.
 //

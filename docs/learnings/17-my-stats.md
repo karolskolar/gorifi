@@ -261,11 +261,11 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
   the e-shop"; the total money moves up beside the total weight („váha, nejaké lomítko, suma");
   the other three tiles stay. Rule as given: „všetka káva z Goriffee je v e-shope o 30 %
   drahšia, na Robovu kávu sa to nevzťahuje".
-- **Formula shipped:** saving = 30 % of what the friend paid for Goriffee coffee (e-shop =
+- ~~**Formula shipped:** saving = 30 % of what the friend paid for Goriffee coffee (e-shop =
   paid × 1.30). ⚠ **Open for the PO:** if the truth is „the circle pays 30 % LESS than the
   e-shop", the e-shop price is paid ÷ 0.7 and the saving ≈ 42.9 % of paid — for 223.27 EUR
   that is 95.69 EUR instead of 66.98 EUR. That is a change of `eshopSaving()`'s formula, not of
-  `ESHOP_MARKUP_PCT`. The friend margin tiers (30/35/40 %, `helpers/analytics.js`) are a
+  `ESHOP_MARKUP_PCT`.~~ **→ ANSWERED 2026-11-15, the discount reading: §22.** The friend margin tiers (30/35/40 %, `helpers/analytics.js`) are a
   DIFFERENT number — never wire the two together.
 - **Split:** the server publishes the BASE (`goriffee_total`), the display lib owns the
   percentage. A percentage change is then a frontend-only deploy, and the payload carries a
@@ -289,8 +289,9 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
   COUNTS as Goriffee — the same answer the breakdown gives.
 - `lineMoney()` returns 0 for a non-number, a non-finite or a non-positive price/quantity —
   bad data can only under-state the saving, never inflate it.
-- `eshopSaving()` works in whole cents (`Math.round(n × 100) × 30 / 100`), so 223.27 → 66.98
-  with no float tail; pinned with four amounts in §1.
+- `eshopSaving()` works in whole cents (~~`Math.round(n × 100) × 30 / 100`, so 223.27 → 66.98~~
+  → §22: `Math.round(Math.round(n × 100) × 30 / 70) / 100`, so 223.27 → 95.69)
+  with no float tail; pinned with ~~four~~ six amounts in §1.
 - The payload is 16 keys; `PAYLOAD_KEYS` in the spec is the closed list.
 
 ### 20. The hero: measured, not eyeballed
@@ -323,3 +324,31 @@ takže som asi bližšie k 400". PO: make it an optional profile setting, pick a
   `my-stats.spec.js` alone again: **63 passed**. Files reconciled. Full suite NOT run.
 - The pre-change build was not re-run against the new tests; the §3b pins name elements
   (`stats-saving`, `.ms-hero-row`) that did not exist before, so they cannot pass on it.
+
+## MS-T9a / the saving is a 30 % DISCOUNT off the e-shop price (`task/eshop-saving`, 2026-11-15)
+
+### 22. The PO's answer, and what a „30 %" sentence does not tell you
+
+- **PO 2026-11-15:** „Na podpultovke máme aplikovanú zľavu 30 % z ceny na e-shope. Takže asi
+  je to tá druhá možnosť." The first wording („v e-shope o 30 % drahšia", 2026-11-14) was the
+  same fact said loosely; §18 shipped it literally and flagged the other reading, which is
+  the true one.
+- **Formula now:** the friend paid 70 % of the e-shop price ⇒ e-shop = paid ÷ 0.7 ⇒
+  saving = paid × 30 / 70 ≈ 42.86 % of paid. 223.27 EUR → **95.69 EUR** (was 66.98),
+  100 → 42.86, 70 → 30. In code: `Math.round(Math.round(n * 100) * PCT / (100 - PCT)) / 100`
+  — cents first, ONE division, one rounding.
+- **Rename, not just a new body:** `ESHOP_MARKUP_PCT` → `ESHOP_DISCOUNT_PCT`. The old name
+  described the retired reading; §1 pins that the old export is `undefined`, so a
+  half-reverted lib reds instead of quietly computing 30 % of paid again.
+- **The general trap:** „X % dearer" and „X % cheaper" are the same sentence only at X = 0.
+  A percentage needs its BASE named before it becomes a formula — ask which price the 30 %
+  is taken from. The spec now spells the base out (23 §UC-MS-007 item 5a).
+- **Footnote** (PO draft): „Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o
+  30 % lacnejšia – káva Robo sa do nej neráta." — states the discount, the PO's own framing.
+- **Scope:** frontend lib + the view's import/footnote + a comment in the backend helper; the
+  payload (`goriffee_total`) did not move — which is what the §18 base/percentage split was for.
+- **Verification:** `my-stats.spec.js` (63) + `portal-vocabulary.spec.js` (36), one worker,
+  on a rebuilt gate frontend — **99 passed**, files reconciled. Full suite NOT run.
+- **Shipped together:** MS-T7, MS-T7a, MS-T9 and MS-T9a were merged `--no-ff` into `main` and
+  deployed to production on the PO's word of 2026-11-15 („oprav a nasaď rovno na produkciu
+  a merge to všetko").
