@@ -146,7 +146,9 @@ plain `node`):
    `/moje-objednavky` as before.
 2. That row's sub-line is the fixed string **„História, moje kávy, káva v čase"** and it
    carries a „Nové" badge (`tone: 'acc'`) while `lib/features.js MY_STATS_NEW_BADGE` is
-   true. **Supersedes 18 §UC-PI-004 item 2** („{n} objednávky · naposledy {cycleName}" /
+   true — which it is through `NEW_BADGES_LAST_DAY` (2026-12-03, PO 2026-11-15: „Po 3.12.
+   vypni") and no longer from the next day, in the viewer's own calendar; the same date
+   ends module 22's badge (MS-T10). **Supersedes 18 §UC-PI-004 item 2** („{n} objednávky · naposledy {cycleName}" /
    „Zatiaľ žiadne") — the row no longer needs the cycles feed to describe itself.
 3. The landing makes no statistics request; the view fetches when it mounts (once per
    entry, `loadSeq`-guarded), and switching tabs fetches nothing.
@@ -304,6 +306,9 @@ render inside `data-user-copy`.
   (helper + the route's `oi.price`), ~~`ESHOP_MARKUP_PCT`~~ / `eshopSaving`, the card, §1/§2/§3b
   tests + the 320 px one-line pin.
 - MS-T9b the footnote loses „– káva Robo sa do nej neráta" (PO 2026-11-15); copy only
+- MS-T10 the two „Nové" badges end by date (UC-MS-001 item 2, PO 2026-11-15):
+  `NEW_BADGES_LAST_DAY` + `newBadgesLive()` in `lib/features.js`, the e2e helper's mirror,
+  two tests in `portal-menu.spec.js`
 - MS-T9a the saving formula corrected to the 30 % DISCOUNT reading (M10, PO 2026-11-15):
   `ESHOP_DISCOUNT_PCT`, `paid × 30 / 70`, the footnote sentence, the §1/§3b pins.
 - MS-T7 the dose per cup (UC-MS-006): column, parser, the profile PATCH, the stepper row, the

@@ -1,8 +1,11 @@
 import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ADMIN_PASSWORD } from '../fixtures.js'
 import { ackExplainer, expectLanding, expectNoLanding, drawer, openMenu, menuGo, logout, dismissLandingState } from '../helpers/portal.js'
 import { makeAdmin } from '../helpers/admin.js'
-import { MY_STATS_NEW_BADGE, STANDING_GUEST_LINK, STANDING_PARKED } from '../helpers/features.js'
+import {
+  MY_STATS_NEW_BADGE, TOP_COFFEES_NEW_BADGE, NEW_BADGES_LAST_DAY, STANDING_GUEST_LINK, STANDING_PARKED,
+} from '../helpers/features.js'
 
 // PI-T2 — 18 §UC-PI-004, the hamburger drawer (`NeoDrawer.vue`), and
 // §UC-PI-019 item 17's `portal-menu.spec.js`.
@@ -337,6 +340,64 @@ test.describe('PI-T2 · 18 §UC-PI-004 — the drawer rows', () => {
     await dismissLandingState(page)
     await openMenu(page)
     await expectRow()
+  })
+
+  // PO 2026-11-15 („Po 3.12. vypni"): the two „Nové" badges end BY DATE — on through
+  // `lib/features.js NEW_BADGES_LAST_DAY`, gone from the next day, with no deploy on the
+  // day. ~~„retired by ONE flip of the flag, no date logic"~~ (22 §UC-TC-001 item 2,
+  // 23 §UC-MS-001 item 2) is superseded.
+  test('the „Nové" badges\' last day: the rule itself, and the helper reads the app\'s own value', async () => {
+    const L = await import(pathToFileURL(fileURLToPath(new URL('../../frontend/src/lib/features.js', import.meta.url))).href)
+    expect(L.NEW_BADGES_LAST_DAY, 'the PO\'s date').toBe('2026-12-03')
+    expect(NEW_BADGES_LAST_DAY, 'the helper quotes the app').toBe(L.NEW_BADGES_LAST_DAY)
+    const [y, m, d] = L.NEW_BADGES_LAST_DAY.split('-').map(Number)
+    // Local-time constructors: the rule is the viewer's own calendar day.
+    expect(L.newBadgesLive(new Date(y, m - 1, d - 20, 12, 0)), 'weeks before').toBe(true)
+    expect(L.newBadgesLive(new Date(y, m - 1, d, 0, 0, 0)), 'the last day, first second').toBe(true)
+    expect(L.newBadgesLive(new Date(y, m - 1, d, 23, 59, 59)), 'the last day, last second').toBe(true)
+    expect(L.newBadgesLive(new Date(y, m - 1, d + 1, 0, 0, 0)), 'the day after, first second').toBe(false)
+    expect(L.newBadgesLive(new Date(y + 1, 0, 2, 12, 0)), 'a January: a lower month must not read as earlier').toBe(false)
+    expect(L.newBadgesLive(new Date(y - 1, 11, 31, 12, 0)), 'the December before').toBe(true)
+    // Both flags are that one answer, and the helper's mirror agrees with the app today.
+    const today = L.newBadgesLive(new Date())
+    expect(L.TOP_COFFEES_NEW_BADGE).toBe(today)
+    expect(L.MY_STATS_NEW_BADGE).toBe(today)
+    expect(TOP_COFFEES_NEW_BADGE).toBe(today)
+    expect(MY_STATS_NEW_BADGE).toBe(today)
+  })
+
+  test('⚠ both „Nové" badges show on the last day and are gone the day after — same build, only the clock moved', async ({ page }) => {
+    const friend = await makeFriend('BadgeEnd')
+    // ⚠ NOT `signIn()`: its `expiresAt` is 24 h from the REAL now, which a clock set
+    // weeks ahead reads as an expired login (`FriendPortal.vue`) — the test would then
+    // measure the login card. No `expiresAt` = no client-side horizon.
+    await page.addInitScript((value) => {
+      localStorage.clear()
+      localStorage.setItem('gorifi_friend_auth', value)
+    }, JSON.stringify({ friendId: friend.id, friendName: friend.name, token: friend.token }))
+    await stubBalance(page, 0)
+    await stubCycles(page, [cycleRow({ n: 11, status: 'open' })])
+
+    const [y, m, d] = NEW_BADGES_LAST_DAY.split('-').map(Number)
+    const badgesAt = async (when) => {
+      await page.clock.setFixedTime(when)
+      await open(page)
+      expect(await page.evaluate(() => new Date().getDate()), 'the page really runs on the set day').toBe(when.getDate())
+      await openMenu(page)
+      const all = await rows(page)
+      await page.keyboard.press('Escape')
+      const pick = (label) => {
+        const hits = all.filter((r) => r.label === label)
+        expect(hits, `one „${label}" row`).toHaveLength(1)
+        return hits[0].badge
+      }
+      return { history: pick('Moje objednávky'), top: pick('Top 5 káv') }
+    }
+
+    expect(await badgesAt(new Date(y, m - 1, d, 23, 30)), 'the last day, late evening')
+      .toEqual({ history: 'Nové', top: 'Nové' })
+    expect(await badgesAt(new Date(y, m - 1, d + 1, 0, 30)), 'half an hour into the next day')
+      .toEqual({ history: null, top: null })
   })
 
   test('item 3\'s badge: danger under debt, ok otherwise, and NOTHING while it loads', async ({ page }) => {

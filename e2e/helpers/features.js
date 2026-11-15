@@ -31,8 +31,29 @@ export const PROFILE_AUTO_OPEN = flag('PROFILE_AUTO_OPEN', false)
 
 export const PROFILE_AUTO_OPEN_PARKED = 'profile modal auto-open parked (frontend/src/lib/features.js, PO 2026-10-07)'
 
-/** Module 22's „Nové" badge on the drawer's „Top 5 káv" row (on until the PO retires it). */
-export const TOP_COFFEES_NEW_BADGE = flag('TOP_COFFEES_NEW_BADGE', true)
+/**
+ * The last day of the drawer's two „Nové" badges (PO 2026-11-15: „Po 3.12. vypni") —
+ * the app's own `NEW_BADGES_LAST_DAY`, read as text like the flags above.
+ */
+export const NEW_BADGES_LAST_DAY = (() => {
+  if (!existsSync(FEATURES)) return '2026-12-03'
+  const m = readFileSync(FEATURES, 'utf8').match(/export const NEW_BADGES_LAST_DAY = '(\d{4}-\d{2}-\d{2})'/)
+  if (!m) throw new Error('helpers/features.js: NEW_BADGES_LAST_DAY not found in frontend/src/lib/features.js')
+  return m[1]
+})()
 
-/** Module 23's „Nové" badge on the drawer's „Moje objednávky" row (on until the PO retires it). */
-export const MY_STATS_NEW_BADGE = flag('MY_STATS_NEW_BADGE', true)
+/**
+ * The app's `newBadgesLive()` on THIS machine's clock — the browser under test runs on
+ * the same one. Pinned EQUAL to the lib's own function in `portal-menu.spec.js`.
+ */
+const newBadgesLive = (() => {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` <= NEW_BADGES_LAST_DAY
+})()
+
+/** Module 22's „Nové" badge on the drawer's „Top 5 káv" row (on through `NEW_BADGES_LAST_DAY`). */
+export const TOP_COFFEES_NEW_BADGE = newBadgesLive
+
+/** Module 23's „Nové" badge on the drawer's „Moje objednávky" row (on through `NEW_BADGES_LAST_DAY`). */
+export const MY_STATS_NEW_BADGE = newBadgesLive
