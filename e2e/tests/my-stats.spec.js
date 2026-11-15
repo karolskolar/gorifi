@@ -1220,7 +1220,7 @@ test.describe('§3b the three tabs\' figures (UC-MS-002..004)', () => {
     await expect(page.getByTestId('stats-avg')).toContainText('1.38 kg na objednávku')
 
     await expect(page.getByTestId('stats-footnote')).toHaveText(
-      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o 30 % lacnejšia – káva Robo sa do nej neráta. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
+      'Počítajú sa uzavreté objednávky kávy. Sumy sú za kávu, bez poplatku za Packetu. Úspora je rozdiel oproti cene v e-shope: káva Goriffee je tu o 30 % lacnejšia. Balíčky sú kilá prepočítané na štandardné 250 g balenie – káva sa predáva aj po 150 g, 200 g a 1 kg.',
     )
     await expect(page.getByTestId('stats-packeta')).toHaveText('Packeta: 2 × 3.20 EUR = 6.40 EUR navyše, do súm vyššie sa neráta.')
   })
