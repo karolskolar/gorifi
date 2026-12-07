@@ -20,11 +20,14 @@
 // where the app's original list said 'Kapsule', so capsule products were
 // falling into "others". Brew Bags joined as a first-class purpose the same
 // day (the 8 × 12 g brew-bag variant).
-const PREFERRED = ['Espresso', 'Filter', 'Kapsule', 'Nespresso', 'Brew Bags']
+const PREFERRED = ['Espresso', 'Filter', 'Filter Special', 'Kapsule', 'Nespresso', 'Brew Bags']
 
 // `products` is any array of rows carrying `purpose`. Unknown purposes keep their
 // first-appearance order and are APPENDED, never dropped — a purpose the roastery
-// invents tomorrow must still show up, just after the three we know.
+// invents tomorrow must still show up, just after the ones we know.
+// PO 2026-12-07: „Filter Special" sits right after „Filter" — at the end of the strip
+// it was off-screen on a phone. THREE copies of this order: here, `FriendOrder.vue`
+// and `GuestProductGrid.vue` `availablePurposes` (see the ⚠ above for why).
 export function purposeOrder(products) {
   const seen = []
   for (const product of products || []) {
