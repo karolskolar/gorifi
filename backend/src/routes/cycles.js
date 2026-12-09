@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import db from '../db/schema.js';
-import { variantToKg, volumeKg } from '../helpers/analytics.js';
+import {
+  variantToKg, volumeKg, isVolumeVariant, getTier, marginAtDiscount,
+  MARGIN_TIERS, OTHER_ROASTERY_MARGIN_PER_KG,
+} from '../helpers/analytics.js';
 import { requireAdmin } from '../middleware/admin-auth.js';
 import { cycleSubOrdersByHost, guestOrderStatus, loadSubOrder } from '../helpers/guest-orders.js';
 import { guestCycleItems } from '../helpers/guest-aggregation.js';
@@ -234,12 +237,16 @@ router.get('/', requireAdmin, (req, res) => {
     const roastery = it.roastery && it.roastery.trim() ? it.roastery : defaultName;
     if (!breakdownByCycle[it.cycle_id]) breakdownByCycle[it.cycle_id] = {};
     if (!breakdownByCycle[it.cycle_id][roastery]) {
-      breakdownByCycle[it.cycle_id][roastery] = { name: roastery, total_kg: 0, total_value: 0 };
+      breakdownByCycle[it.cycle_id][roastery] = { name: roastery, total_kg: 0, total_value: 0, volume_value: 0 };
     }
     // TIER VOLUME (PO 2026-10-04): capsules/brew bags are not „kg kávy" on this card
     // — the same `volumeKg()` the live dashboard's tier uses, so the two agree.
     breakdownByCycle[it.cycle_id][roastery].total_kg += volumeKg(it.variant, it.quantity);
     breakdownByCycle[it.cycle_id][roastery].total_value += (it.price || 0) * it.quantity;
+    // The margin BASIS (`computeMargin`'s rule): tier-volume lines only.
+    if (isVolumeVariant(it.variant)) {
+      breakdownByCycle[it.cycle_id][roastery].volume_value += (it.price || 0) * it.quantity;
+    }
   };
   for (const it of items) {
     addToBreakdown(it);
@@ -263,6 +270,20 @@ router.get('/', requireAdmin, (req, res) => {
         name: r.name,
         total_kg: Math.round(r.total_kg * 10) / 10,
         total_value: roundMoney(r.total_value),
+        // PO 2026-12-09 — what the operator earns. The default roastery: one figure
+        // per EARNING tier (35 % / 40 %), `reached` marking the tier its kilos are
+        // in right now; any other roastery: a flat rate per kg, one figure.
+        margins: r.name === defaultName
+          ? MARGIN_TIERS.map(t => ({
+              label: t.label,
+              amount: roundMoney(marginAtDiscount(r.volume_value, t.discount)),
+              reached: getTier(r.total_kg)?.discount === t.discount,
+            }))
+          : [{
+              label: null,
+              amount: roundMoney(r.total_kg * OTHER_ROASTERY_MARGIN_PER_KG),
+              reached: true,
+            }],
       }))
       .sort((a, b) => {
         if (a.name === defaultName) return -1;
