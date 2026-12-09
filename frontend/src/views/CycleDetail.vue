@@ -1629,9 +1629,33 @@ async function handleProductDrop(event, productId) {
 }
 
 // Order actions
+// ⚠ Re-reads the ORDER ROWS only, never `loadAll()`: `loadAll()` raises `loading`,
+// which swaps the whole page for „Načítavam..." and throws the admin back to the top
+// of a long list on every tick (PO 2026-12-09). Only the order rows (paid flag +
+// balance) depend on this write. Pending is per order id, so a slow request blocks
+// its own row only and a double click cannot toggle twice.
+const paidPending = ref({})
+let ordersReloadSeq = 0
+async function reloadOrders() {
+  const seq = ++ordersReloadSeq
+  const rows = await api.getOrders(cycleId.value)
+  // The newest answer wins: two rows ticked in quick succession.
+  if (seq === ordersReloadSeq) orders.value = rows
+}
+
 async function togglePaid(order) {
-  await api.markPaid(order.id, !order.paid)
-  await loadAll()
+  if (paidPending.value[order.id]) return
+  paidPending.value = { ...paidPending.value, [order.id]: true }
+  try {
+    await api.markPaid(order.id, !order.paid)
+    await reloadOrders()
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    const pending = { ...paidPending.value }
+    delete pending[order.id]
+    paidPending.value = pending
+  }
 }
 
 // Summary
@@ -2724,6 +2748,9 @@ function getStatusVariant(status) {
                       <button
                         v-if="isOrdered(order)"
                         @click="togglePaid(order)"
+                        data-testid="order-paid"
+                        :aria-pressed="order.paid ? 'true' : 'false'"
+                        :disabled="!!paidPending[order.id]"
                         :class="['w-6 h-6 rounded border-2 flex items-center justify-center mx-auto', order.paid ? 'bg-green-500 border-green-500 text-white' : 'border-border']"
                       >
                         <svg v-if="order.paid" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
