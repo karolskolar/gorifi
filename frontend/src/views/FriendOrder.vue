@@ -835,7 +835,7 @@ const availablePurposes = computed(() => {
   // (PC-T12). Must stay in step with lib/purposes.js PREFERRED and
   // GuestProductGrid.vue — three copies of one rule (see purposes.js for why
   // they are not unified).
-  const order = ['Espresso', 'Filter', 'Kapsule', 'Nespresso', 'Brew Bags']
+  const order = ['Espresso', 'Filter', 'Filter Special', 'Kapsule', 'Nespresso', 'Brew Bags']
   const purposes = Object.keys(groupedProducts.value)
   const sorted = []
   for (const p of order) {

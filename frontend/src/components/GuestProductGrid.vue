@@ -145,7 +145,7 @@ const groupedBakeryProducts = computed(() => {
 const availablePurposes = computed(() => {
   // PC-T12: capsules rank under both spellings (the sheet writes 'Nespresso'),
   // Brew Bags is first-class. Keep in step with FriendOrder.vue + purposes.js.
-  const order = ['Espresso', 'Filter', 'Kapsule', 'Nespresso', 'Brew Bags']
+  const order = ['Espresso', 'Filter', 'Filter Special', 'Kapsule', 'Nespresso', 'Brew Bags']
   const purposes = Object.keys(groupedProducts.value)
   const sorted = []
   for (const p of order) {

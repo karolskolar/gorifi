@@ -598,11 +598,13 @@ test.describe('UC-FO-004 — category strip', () => {
     expect(geo.fadeWidth).toBe('28px')
 
     // Purposes are DATA-DERIVED (resolved conflict #2): the distinct
-    // `product.purpose` values, with Espresso / Filter / Kapsule pulled to the
-    // front and everything else in ENCOUNTER order — which is the products
-    // endpoint's own ordering, so only the priority prefix is deterministic here.
+    // `product.purpose` values in the preferred order — „Filter Special" right
+    // after „Filter" (PO 2026-12-07: at the end of the strip it was off-screen on
+    // a phone) — and anything unknown appended in ENCOUNTER order. All six of
+    // this fixture's purposes are known, so the whole order is deterministic.
     const labels = (await strip.getByRole('tab').allTextContents()).map((t) => t.trim())
-    expect(labels.slice(0, 3), 'Espresso, Filter, Kapsule first').toEqual(['Espresso', 'Filter', 'Kapsule'])
+    expect(labels, 'Filter Special sits right after Filter').toEqual(
+      ['Espresso', 'Filter', 'Filter Special', 'Kapsule', 'Nespresso', 'Brew Bags'])
     expect([...labels].sort(), 'and nothing else is invented or dropped').toEqual([...PURPOSES].sort())
     // The active one is `.tab.on` — no per-purpose colour classes survive
     // (resolved conflict #7), and the page background is the uniform `--bg`.
