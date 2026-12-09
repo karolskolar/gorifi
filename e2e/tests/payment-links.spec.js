@@ -1276,8 +1276,10 @@ test.describe('PL-T3 §UC-PL-004 — lib/payment-links.js, the one client home',
     linksFlagOff = await runLinksWithFlagOff()
   })
 
-  test('it exports exactly the four documented names', () => {
-    expect(links.exports).toEqual(['REVOLUT_AMOUNT_LINK', 'paymeLink', 'payBySquarePayload', 'revolutLink'].sort())
+  // ~~four~~ FIVE since PO 2026-12-09: `epcQrPayload`, the EPC (SEPA) QR text for foreign
+  // banks — its behaviour is pinned in `money-rounding.spec.js` (the bank switch test).
+  test('it exports exactly the five documented names', () => {
+    expect(links.exports).toEqual(['REVOLUT_AMOUNT_LINK', 'epcQrPayload', 'paymeLink', 'payBySquarePayload', 'revolutLink'].sort())
     expect(links.flag, 'shipped ON — the amount variant is the default (R6.1)').toBe(true)
   })
 

@@ -203,3 +203,49 @@ export function payBySquarePayload({ amount, iban, variableSymbol, reference, cr
     }],
   }
 }
+
+// EPC field bounds (EPC069-12): beneficiary name 70, unstructured remittance 140.
+const MAX_EPC_NAME_LENGTH = 70
+const MAX_EPC_REMITTANCE_LENGTH = 140
+
+/** One LINE of the EPC payload: a line break inside a value would shift every field below it. */
+function epcLine(value, max) {
+  return text(value).replace(/[\r\n]+/g, ' ').slice(0, max)
+}
+
+/**
+ * The text an EPC QR code carries (EPC069-12 „SEPA credit transfer", v002, UTF-8) — the
+ * code FOREIGN banking apps scan (Austria „Zahlen mit Code", Germany GiroCode, …), where
+ * Pay by Square is a Slovak-only standard (PO 2026-12-09: friends with an Austrian bank
+ * could not scan the QR at all).
+ *
+ * Same inputs as `payBySquarePayload` minus the variable symbol — SEPA has none, so the
+ * payee matches the transfer by the NOTE (the server's reference), exactly like the
+ * Revolut and PayMe links. The caller hands the string to `QRCode.toDataURL` with error
+ * level `M`, which the standard prescribes.
+ *
+ * ⚠ LINES ARE STRUCTURE: every value is flattened to one line (`epcLine`), the same
+ * „encode values, never structure" rule as the URLs above. ⚠ The beneficiary NAME should
+ * be the real account holder — banks check name ↔ IBAN since October 2025 and warn on a
+ * mismatch; `'Gorifi'` is only the blank-setting fallback the Pay-by-Square payload uses.
+ * ⚠ A non-string `iban` THROWS, like the builder above, so the caller's catch arm paints
+ * its error instead of a QR for a wrong account.
+ */
+export function epcQrPayload({ amount, iban, reference, creditorName } = {}) {
+  const payable = payableAmount(amount)
+  const lines = [
+    'BCD',          // service tag
+    '002',          // version: BIC optional
+    '1',            // character set: UTF-8
+    'SCT',          // SEPA credit transfer
+    '',             // BIC
+    epcLine(creditorName, MAX_EPC_NAME_LENGTH) || 'Gorifi',
+    iban.replace(/\s/g, '').toUpperCase(),
+    payable === null ? '' : `EUR${payable.toFixed(2)}`,
+    '',             // purpose code
+    '',             // structured reference
+    epcLine(reference, MAX_EPC_REMITTANCE_LENGTH),
+  ]
+  while (lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n')
+}

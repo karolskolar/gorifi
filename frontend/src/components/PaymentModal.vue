@@ -84,7 +84,9 @@ import { useMediaQuery } from '@vueuse/core'
 import NeoModal from '@/components/neo/NeoModal.vue'
 import NeoCopyRow from '@/components/neo/NeoCopyRow.vue'
 import { fmtEur } from '@/lib/money'
-import { payBySquarePayload, paymeLink, revolutLink } from '@/lib/payment-links'
+import { epcQrPayload, payBySquarePayload, paymeLink, revolutLink } from '@/lib/payment-links'
+import { qrStandard, qrStandardLabel } from '@/lib/qr-standard'
+import QrStandardToggle from '@/components/QrStandardToggle.vue'
 
 const props = defineProps({
   open: Boolean,
@@ -148,7 +150,9 @@ const revolutAmountLabel = computed(() =>
 // ⚠ The watch now also keys on the two new props: a surface that fills its payment block
 // asynchronously (the guest status page loads it after the modal can already be open)
 // would otherwise paint a VS-less QR and never redraw it.
-watch(() => [props.open, props.iban, props.amount, props.variableSymbol, props.creditorName], async () => {
+// …and on the QR standard (PO 2026-12-09): the toggle under the code swaps Pay by Square
+// for the EPC code foreign banks scan.
+watch(() => [props.open, props.iban, props.amount, props.variableSymbol, props.creditorName, props.reference, qrStandard.value], async () => {
   if (props.open && props.iban) {
     await generateQr()
   }
@@ -162,13 +166,16 @@ async function generateQr() {
     // success modal; the two library calls stay here, because the error handling around
     // them is this component's UI. `roundMoney` lives inside the payload builder — the
     // callers' `amount` stays unrounded on purpose (see `money.js`).
-    const qrString = encode(payBySquarePayload({
+    const input = {
       amount: props.amount,
       iban: props.iban,
       variableSymbol: props.variableSymbol,
       reference: props.reference,
       creditorName: props.creditorName
-    }), { version: Version['1.0.0'] })
+    }
+    const qrString = qrStandard.value === 'sepa'
+      ? epcQrPayload(input)
+      : encode(payBySquarePayload(input), { version: Version['1.0.0'] })
     qrDataUrl.value = await QRCode.toDataURL(qrString, { errorCorrectionLevel: 'M', width: 256, margin: 2 })
   } catch (e) {
     console.error('QR generation failed:', e)
@@ -256,13 +263,14 @@ function formatPrice(price) {
     </a>
 
     <div v-if="iban" style="text-align:center">
-      <div class="sub" style="margin-bottom:10px">Pay by Square (QR kód pre bankovú appku)</div>
+      <div class="sub" style="margin-bottom:10px">{{ qrStandardLabel(qrStandard) }}</div>
       <div v-if="qrDataUrl" class="qr">
-        <img :src="qrDataUrl" alt="Pay by Square QR" style="display:block;width:100%;height:100%" />
+        <img :src="qrDataUrl" :alt="qrStandard === 'sepa' ? 'SEPA QR' : 'Pay by Square QR'" style="display:block;width:100%;height:100%" />
       </div>
       <div v-else-if="qrError" class="sub" style="color:var(--danger)">Nepodarilo sa vygenerovat QR kod.</div>
       <div v-else class="sub">Generujem QR kod...</div>
       <div class="sub mono" style="margin-top:10px;font-size:12px">IBAN: {{ iban }}</div>
+      <QrStandardToggle />
     </div>
 
     <!-- The reference row now lives HERE and nowhere else (06 resolved conflict
