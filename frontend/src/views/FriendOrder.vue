@@ -44,7 +44,9 @@ import DryOrderCard from '@/components/DryOrderCard.vue'
 // copies of one payload: the friend's FIRST QR — the one they see the second they
 // submit — was the one WITHOUT the variable symbol. The two library calls stay here,
 // because the error handling around them is this view's UI.
-import { payBySquarePayload, revolutLink } from '@/lib/payment-links'
+import { epcQrPayload, payBySquarePayload, revolutLink } from '@/lib/payment-links'
+import { qrStandard, qrStandardLabel } from '@/lib/qr-standard'
+import QrStandardToggle from '@/components/QrStandardToggle.vue'
 import { encode as bysquareEncode, Version } from 'bysquare'
 import QRCode from 'qrcode'
 
@@ -1324,18 +1326,25 @@ async function generateSuccessQr() {
     // The rule now sits at the payload, where it holds for every caller.
     // ⚠ The DATE derivation moved with it (`todayCompact()` in the builder) — same
     // `YYYYMMDD` string this function composed by hand.
-    const qrString = bysquareEncode(payBySquarePayload({
+    const input = {
       amount: paymentTotal.value,
       iban: paymentIban.value,
       variableSymbol: paymentVs.value,
       reference: paymentReference.value,
       creditorName: paymentCreditorName.value
-    }), { version: Version['1.0.0'] })
+    }
+    // PO 2026-12-09: the toggle under the code swaps in the EPC code foreign banks scan.
+    const qrString = qrStandard.value === 'sepa'
+      ? epcQrPayload(input)
+      : bysquareEncode(payBySquarePayload(input), { version: Version['1.0.0'] })
     successQrDataUrl.value = await QRCode.toDataURL(qrString, { errorCorrectionLevel: 'M', width: 256, margin: 2 })
   } catch (e) {
     console.error('QR generation failed:', e)
   }
 }
+
+// The „Hotovo!" QR follows the bank switch while the modal is open.
+watch(qrStandard, () => { if (showSuccessModal.value) generateSuccessQr() })
 
 // The success modal's Revolut shortcut, composed by the SAME builder the Platba modal
 // uses — so the two surfaces of one order can never offer two different links.
@@ -2541,12 +2550,13 @@ defineExpose({ openShareDialog, cartTotal, ownOrder, openPaymentModal })
              ported — the generator here is the shipped `generateSuccessQr`
              (bysquare encode of `paymentTotal`, `paymentReference` as the note). -->
         <div v-if="paymentIban" style="text-align:center">
-          <div class="sub" style="margin-bottom:10px">Pay by Square (QR kód pre bankovú appku)</div>
+          <div class="sub" style="margin-bottom:10px">{{ qrStandardLabel(qrStandard) }}</div>
           <div v-if="successQrDataUrl" class="qr">
-            <img :src="successQrDataUrl" alt="Pay by Square QR" style="display:block;width:100%;height:100%" />
+            <img :src="successQrDataUrl" :alt="qrStandard === 'sepa' ? 'SEPA QR' : 'Pay by Square QR'" style="display:block;width:100%;height:100%" />
           </div>
           <div v-else class="sub">Generujem QR kód…</div>
           <div class="sub mono" style="margin-top:10px;font-size:12px">IBAN: {{ paymentIban }}</div>
+          <QrStandardToggle />
         </div>
       </template>
 

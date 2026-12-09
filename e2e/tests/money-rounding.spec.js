@@ -842,4 +842,59 @@ test.describe('the Pay-by-Square QR', () => {
 
     await expectQrAmount(page, d, friend, cycle, 37.06, 9.04 + 13.33 + 11.19 + 3.5, order.id)
   })
+  // PO 2026-12-09 — Pay by Square is a Slovak-only standard; a friend with an Austrian
+  // bank could not scan the code. The switch under the QR swaps in the EPC code
+  // (EPC069-12, „SEPA credit transfer") foreign banking apps read, and back.
+  test('the bank switch swaps the code for the EPC (SEPA) one, with the rounded amount', async ({ page }) => {
+    const { epcQrPayload } = await import('../../frontend/src/lib/payment-links.js')
+    // The builder, over inputs no fixture conjures: lines are STRUCTURE.
+    expect(epcQrPayload({ amount: 30, iban: 'lt38 3250 0546 5752 0876', reference: 'Meno / December', creditorName: 'Jan Novak' }))
+      .toBe('BCD\n002\n1\nSCT\n\nJan Novak\nLT383250054657520876\nEUR30.00\n\n\nMeno / December')
+    const hostile = epcQrPayload({ amount: 15.0 + 11.19, iban: 'SK00', reference: 'a\nEUR999.00\nb', creditorName: 'X\r\nY' }).split('\n')
+    expect(hostile, 'a line break in a value never shifts a field').toHaveLength(11)
+    expect(hostile[5]).toBe('X Y')
+    expect(hostile[7]).toBe('EUR26.19')
+    expect(epcQrPayload({ amount: 0, iban: 'SK00', reference: '', creditorName: '' }), 'no amount, no note: trailing blanks trimmed')
+      .toBe('BCD\n002\n1\nSCT\n\nGorifi\nSK00')
+    expect(() => epcQrPayload({ amount: 1, iban: 123456 }), 'a non-string IBAN throws, like the Pay-by-Square builder').toThrow()
+
+    const friend = await makeFriend('Qr4')
+    const cycle = await makeCycle('Q4')
+    const a = await addProduct(cycle.id, { name: `Qr4 Sinaloa ${uniq}`, purpose: 'Espresso', price_1kg: 15.0 })
+    const b = await addProduct(cycle.id, { name: `Qr4 Druha ${uniq}`, purpose: 'Espresso', price_250g: 11.19 })
+    const { order } = await cart(friend, cycle.id, [
+      { product_id: a.id, variant: '1kg', quantity: 1 },
+      { product_id: b.id, variant: '250g', quantity: 1 },
+    ])
+    await primePage(page, friend)
+    await gotoCycle(page, cycle)
+    await page.locator('.app .cartbar').getByRole('button', { name: 'Odoslať' }).click()
+    const d = page.getByRole('dialog')
+    await expect(d).toContainText('Hotovo!')
+
+    // Default = the Slovak code, exactly as before.
+    await expect(d.getByTestId('qr-standard-sk')).toHaveAttribute('aria-pressed', 'true')
+    await expect(d).toContainText('Pay by Square (QR kód pre bankovú appku)')
+    await expectQrAmount(page, d, friend, cycle, 26.19, 15.0 + 11.19, order.id)
+    const slovak = await readModules(page)
+
+    await d.getByTestId('qr-standard-sepa').click()
+    await expect(d.getByTestId('qr-standard-sepa')).toHaveAttribute('aria-pressed', 'true')
+    await expect(d).toContainText('SEPA QR (QR kód pre zahraničnú bankovú appku)')
+    await expect(d.locator('.qr img')).toHaveAttribute('alt', 'SEPA QR')
+    const expected = `BCD\n002\n1\nSCT\n\nGorifi\n${IBAN.replace(/\s/g, '')}\nEUR26.19\n\n\n${friend.name} / ${cycle.name}`
+    const want = QRCode.create(expected, { errorCorrectionLevel: 'M' })
+    let rows = []
+    for (let r = 0; r < want.modules.size; r++) {
+      let line = ''
+      for (let c = 0; c < want.modules.size; c++) line += want.modules.get(r, c) ? '1' : '0'
+      rows.push(line)
+    }
+    await expect.poll(async () => (await readModules(page)).matrix, 'the rendered code IS the EPC text').toBe(rows.join('\n'))
+    expect(rows.join('\n'), 'non-vacuity: a different code than the Slovak one').not.toBe(slovak.matrix)
+
+    // …and back.
+    await d.getByTestId('qr-standard-sk').click()
+    await expect.poll(async () => (await readModules(page)).matrix).toBe(slovak.matrix)
+  })
 })
