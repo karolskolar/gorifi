@@ -71,9 +71,29 @@ export function getTier(totalKg) {
  */
 export function computeMargin(totalOrderValue, totalKg) {
   const tier = getTier(totalKg);
-  if (!tier || tier.discount <= BUYER_DISCOUNT) return 0;
-  return totalOrderValue * (1 - (1 - tier.discount) / (1 - BUYER_DISCOUNT));
+  if (!tier) return 0;
+  return marginAtDiscount(totalOrderValue, tier.discount);
 }
+
+/**
+ * The margin formula itself, for ONE given operator discount — `computeMargin()`
+ * picks the discount from the reached tier, the admin cycle card (PO 2026-12-09)
+ * asks it for EVERY earning tier at once („čo ak 35 %, čo ak 40 %").
+ */
+export function marginAtDiscount(totalOrderValue, discount) {
+  if (!(discount > BUYER_DISCOUNT)) return 0;
+  return totalOrderValue * (1 - (1 - discount) / (1 - BUYER_DISCOUNT));
+}
+
+// The tiers that EARN a margin (operator discount above the friends' 30 %), lowest
+// first — derived, so a new tier shows up on the cycle card by itself.
+export const MARGIN_TIERS = TIER_THRESHOLDS
+  .filter(t => t.discount > BUYER_DISCOUNT)
+  .sort((a, b) => a.discount - b.discount);
+
+// PO 2026-12-09: every roastery OTHER than the default one (today: Robo) earns a
+// flat 5 EUR per kg sold, whatever the volume (1.5 kg = 7.50 EUR).
+export const OTHER_ROASTERY_MARGIN_PER_KG = 5;
 
 /**
  * Get the next tier above current kg, or null if at max.

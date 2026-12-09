@@ -329,11 +329,22 @@ function getStatusText(status) {
                     <div
                       v-for="r in cycle.roastery_breakdown"
                       :key="r.name"
-                      class="flex items-baseline gap-x-3 whitespace-nowrap"
+                      class="flex flex-wrap items-baseline gap-x-3 whitespace-nowrap"
                     >
                       <span class="text-muted-foreground truncate">{{ r.name }}</span>
                       <span class="tabular-nums ml-auto">{{ r.total_kg.toFixed(1) }} kg</span>
                       <span class="tabular-nums">{{ r.total_value.toFixed(2) }} €</span>
+                      <span
+                        v-if="r.margins && r.margins.length"
+                        data-testid="roastery-margin"
+                        class="tabular-nums text-emerald-700 basis-full text-right sm:basis-auto sm:w-64"
+                      >
+                        marža
+                        <template v-for="(m, i) in r.margins" :key="i">
+                          <span v-if="i > 0" class="text-muted-foreground"> / </span>
+                          <span :class="m.reached ? 'font-semibold' : ''"><template v-if="m.label">{{ m.label }}: </template>{{ m.amount.toFixed(2) }} €</span>
+                        </template>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -399,11 +410,22 @@ function getStatusText(status) {
                       <div
                         v-for="r in cycle.roastery_breakdown"
                         :key="r.name"
-                        class="flex items-baseline gap-x-3 whitespace-nowrap"
+                        class="flex flex-wrap items-baseline gap-x-3 whitespace-nowrap"
                       >
                         <span class="text-muted-foreground truncate">{{ r.name }}</span>
                         <span class="tabular-nums ml-auto">{{ r.total_kg.toFixed(1) }} kg</span>
                         <span class="tabular-nums">{{ r.total_value.toFixed(2) }} €</span>
+                        <span
+                          v-if="r.margins && r.margins.length"
+                          data-testid="roastery-margin"
+                          class="tabular-nums text-emerald-700 basis-full text-right sm:basis-auto sm:w-64"
+                        >
+                          marža
+                          <template v-for="(m, i) in r.margins" :key="i">
+                            <span v-if="i > 0" class="text-muted-foreground"> / </span>
+                            <span :class="m.reached ? 'font-semibold' : ''"><template v-if="m.label">{{ m.label }}: </template>{{ m.amount.toFixed(2) }} €</span>
+                          </template>
+                        </span>
                       </div>
                     </div>
                   </div>
