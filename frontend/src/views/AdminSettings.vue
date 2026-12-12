@@ -114,7 +114,7 @@ async function loadSettings() {
   }
 
   // The friend list behind a person row's link. Its own try, after the main load: a
-  // failure here leaves the selects with the „nie je priateľ" option only, and the
+  // failure here leaves the selects with the „bez účtu" option only, and the
   // rest of the page — the operator's route back to a working state — untouched.
   try {
     friendOptions.value = (await api.getFriends()).map((f) => ({ id: f.id, name: f.name }))
@@ -764,17 +764,22 @@ async function savePaymentSettings() {
                 <!-- Which FRIEND this person is — the source of the inherited place:
                      when that friend picks a place for their own order, everyone who
                      chose this person follows. Optional (not every collector orders). -->
-                <select
+                <label
                   v-if="section.kind === 'person'"
-                  :value="loc.friend_id ?? ''"
-                  class="h-8 max-w-[11rem] rounded-md border border-input bg-background px-2 text-xs flex-shrink-0"
-                  :data-testid="`pickup-friend-${loc.id}`"
-                  title="Priateľ, ktorým táto osoba je"
-                  @change="setLocationFriend(loc, $event.target.value)"
+                  class="flex items-center gap-1 text-xs text-muted-foreground flex-shrink-0"
+                  title="Účet priateľa, ktorým táto osoba je. Miesto, ktoré si vyberie pri vlastnej objednávke, zdedia všetci, čo si vybrali túto osobu."
                 >
-                  <option value="">— nie je priateľ —</option>
-                  <option v-for="f in friendOptions" :key="f.id" :value="f.id">{{ f.name }}</option>
-                </select>
+                  Účet priateľa:
+                  <select
+                    :value="loc.friend_id ?? ''"
+                    class="h-8 max-w-[11rem] rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    :data-testid="`pickup-friend-${loc.id}`"
+                    @change="setLocationFriend(loc, $event.target.value)"
+                  >
+                    <option value="">— bez účtu —</option>
+                    <option v-for="f in friendOptions" :key="f.id" :value="f.id">{{ f.name }}</option>
+                  </select>
+                </label>
                 <label class="flex items-center gap-1 text-xs cursor-pointer flex-shrink-0" :class="loc.for_coffee ? 'text-foreground' : 'text-muted-foreground'">
                   <input type="checkbox" :checked="loc.for_coffee" @change="toggleLocationType(loc, 'for_coffee', $event.target.checked)" class="rounded" />
                   Káva
