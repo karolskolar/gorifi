@@ -463,7 +463,9 @@ export const api = {
   // than on an order id — a host whose only stake is a colleague's bags has NO order
   // row and must still be addressable (PO decision, 2026-09-03). The server picks the
   // store (`orders`, else the share link); EXACTLY ONE of `{ pickup_location_id }` /
-  // `{ pickup_location_note }` — both and neither are a 400. Returns the uniform
+  // `{ pickup_location_note }` — both and neither are a 400 — or (PO 2026-12-12)
+  // `{ pickup_collector_id }` alone = a PERSON takes the bag over; `{ pickup_collector_id:
+  // null, pickup_location_id }` takes the party out of that person's bundle. Returns the uniform
   // `{ pickup_location_id, pickup_location_note, pickup_location_name, stored_on,
   // cleared_parcel, parcel_fee_removed }`.
   setPartyPickup: (cycleId, friendId, data) =>

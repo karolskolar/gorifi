@@ -275,6 +275,7 @@ const byName = (a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')
 function handedOverFriendRows(cycleId) {
   return db.all(`
     SELECT o.id AS order_id, o.handed_over_at, o.pickup_location_id, o.pickup_location_note, o.packeta_address,
+           o.pickup_collector_id,
            ${FRIEND_COLUMNS}
     FROM orders o
     JOIN friends f ON f.id = o.friend_id
@@ -319,7 +320,15 @@ function friendHandOverEntries(cycle, base) {
     const delivery = deliveryOf(row, { locationsById: locations });
     const key = handOverSegmentKey({ delivery, handedOverAt: row.handed_over_at });
     const vars = { meno: firstName(row.name), ...cycleVars(cycle), suma: friendSuma(row), odkaz: base };
-    if (delivery.type === 'pickup') {
+    // ⚠ A bag somebody else takes over (PO 2026-12-12, learnings 06 §collectors): the
+    // friend goes to the PERSON, not to the place the bundle was dropped at, so
+    // `{miesto}` names the collector — the very words this friend's message carried
+    // while the person was still a row in the places list. (The two dedicated texts —
+    // one for the friend, one for the collector — are a later step of that change.)
+    const collector = row.pickup_collector_id ? locations.get(row.pickup_collector_id) : null;
+    if (delivery.type === 'pickup' && collector && row.pickup_location_id) {
+      vars.miesto = collector.name;
+    } else if (delivery.type === 'pickup') {
       if (delivery.target_label) {
         vars.miesto = delivery.target_detail ? `${delivery.target_label} (${delivery.target_detail})` : delivery.target_label;
       }

@@ -834,6 +834,9 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
            f.email,
            o.handed_over_at,
            o.pickup_location_id, o.pickup_location_note, pl.name as pickup_location_name,
+           -- WHO takes the bag over (PO 2026-12-12) — a person row, NULL when the friend
+           -- collects it themselves. helpers/pickup.js is the only writer.
+           o.pickup_collector_id, pc.name as pickup_collector_name,
            o.delivery_fee, o.packeta_address,
            -- „Som na suchu!" (PO 2026-10-09): the friend's urgent-delivery wish, read-only here.
            o.urgent_at,
@@ -841,6 +844,7 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
     FROM orders o
     JOIN friends f ON f.id = o.friend_id
     LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    LEFT JOIN pickup_locations pc ON pc.id = o.pickup_collector_id
     WHERE o.cycle_id = ? AND o.status = 'submitted'
     ORDER BY f.name
   `).all(req.params.id);
@@ -1012,6 +1016,8 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
         pickup_location_id: null,
         pickup_location_note: null,
         pickup_location_name: null,
+        pickup_collector_id: null,
+        pickup_collector_name: null,
         packed: guestOrderStage({ items }) === 'packed' ? 1 : 0,
         packed_at: null,
         // ⚠ A real column on THIS party (unlike the synthetic host's derived one): the
@@ -1037,7 +1043,7 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
   // of `locations[]`, and it is deliberately UNFILTERED: a point that was
   // soft-deleted after a party chose it must still name itself, exactly as
   // `pickupOf()` and `delivery.js locationRow()` both do.
-  const locationRows = db.prepare('SELECT id, name, address, active, for_coffee, for_bakery FROM pickup_locations').all();
+  const locationRows = db.prepare('SELECT id, name, address, active, for_coffee, for_bakery, kind FROM pickup_locations').all();
   const locationsById = new Map(locationRows.map((row) => [row.id, row]));
 
   // "Active for this cycle's type" — the same filter the friend's picker applies
@@ -1045,8 +1051,14 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
   // even with nobody on them, so the admin can tell "no bags there" apart from
   // "that point is not set up".
   const isBakery = (cycle.type || 'coffee') === 'bakery';
+  //
+  // ⚠ PLACES only (PO 2026-12-12): a PERSON row is not somewhere the admin drives to.
+  // It still gets a card while a collector-borne bag with no place yet is filed under
+  // it (`referencedIds` below) — never an empty one.
   const activeIds = new Set(
-    locationRows.filter((row) => row.active && (isBakery ? row.for_bakery : row.for_coffee)).map((row) => row.id)
+    locationRows
+      .filter((row) => row.active && row.kind !== 'person' && (isBakery ? row.for_bakery : row.for_coffee))
+      .map((row) => row.id)
   );
 
   for (const party of distribution) {
@@ -1637,7 +1649,9 @@ router.put('/:id/catalog-products', requireAdmin, (req, res) => {
 // the row — so a column added to the item queries later cannot leak in silently.
 //
 // Three kinds, because the physical artefacts differ:
-//   pickup  — collected in person: name, phone, pickup point, items
+//   pickup  — collected in person: name, phone, pickup point, items — and, when
+//             somebody else takes the bag over, WHO (`collector`, PO 2026-12-12):
+//             the sticker then says who ordered, whom to hand it to, and where
 //   packeta — shipped: name, phone, e-mail, pickup-point address, NO items
 //             (it is an address label; the parcel's contents are not the courier's
 //             business, and the items would not fit beside a 2-line address)
@@ -1683,10 +1697,12 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
   const orders = db.prepare(`
     SELECT o.id AS order_id, o.friend_id, o.packeta_address,
            o.pickup_location_id, o.pickup_location_note, pl.name AS pickup_location_name,
+           pc.name AS pickup_collector_name,
            f.name, f.phone, f.email
     FROM orders o
     JOIN friends f ON f.id = o.friend_id
     LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    LEFT JOIN pickup_locations pc ON pc.id = o.pickup_collector_id
     WHERE o.cycle_id = ? AND o.status = 'submitted'
     ORDER BY f.name
   `).all(req.params.id);
@@ -1706,7 +1722,9 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
   const liveSubOrders = (hostFriendId) =>
     (subOrdersByHost.get(hostFriendId) || []).filter((sub) => guestOrderStatus(sub) !== 'cancelled');
 
-  const guestLabelsFor = (host, place) =>
+  // A colleague's bag travels with its host's, so it carries the host's place AND
+  // the host's collector — the admin hands the whole bundle to that one person.
+  const guestLabelsFor = (host, place, collector = null) =>
     liveSubOrders(host.friend_id).map((sub) => ({
       kind: 'guest',
       name: sub.guest_name,
@@ -1714,6 +1732,7 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
       phone: sub.guest_phone,
       email: null,
       place,
+      collector,
       address: null,
       items: labelItems(sub.items || []),
     }));
@@ -1728,6 +1747,8 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
   for (const order of orders) {
     const place = labelPlace(order);
     const isPacketa = Boolean(order.packeta_address);
+    // „Odovzdať komu" — null when the friend collects the bag themselves.
+    const collector = isPacketa ? null : (order.pickup_collector_name || null);
 
     const own = isPacketa
       ? {
@@ -1737,6 +1758,7 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
           phone: order.phone || null,
           email: order.email || null,
           place: null,
+          collector: null,
           address: order.packeta_address,
           items: [],
         }
@@ -1747,6 +1769,7 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
           phone: order.phone || null,
           email: null,
           place,
+          collector,
           address: null,
           items: labelItems(itemsFor.all(order.order_id)),
         };
@@ -1754,7 +1777,7 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
     // A Packeta host still hands their colleagues' bags over in person, so those
     // guest labels carry the host's PICKUP point — which a Packeta order has none
     // of, hence the null. Rare, and a blank beats an invented address.
-    (isPacketa ? packetaBlock : pickupBlock).push(own, ...guestLabelsFor(order, place));
+    (isPacketa ? packetaBlock : pickupBlock).push(own, ...guestLabelsFor(order, place, collector));
   }
 
   // §Edge Cases, "host has no own order at lock time": the query above starts
@@ -1772,7 +1795,11 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
   }
   orphanHosts.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   for (const host of orphanHosts) {
-    pickupBlock.push(...guestLabelsFor(host, null));
+    // ⚠ The host's EFFECTIVE pickup, read through `helpers/pickup.js` (their share
+    // link, or a draft `orders` row) — this used to print no place at all, although
+    // the admin can set one for exactly this party on the orders tab.
+    const pickup = readPickup(req.params.id, host.friend_id);
+    pickupBlock.push(...guestLabelsFor(host, labelPlace(pickup), pickup.pickup_collector_name || null));
   }
 
   res.json({ cycle, labels: [...pickupBlock, ...packetaBlock] });

@@ -184,8 +184,17 @@ export function deliveryOf(party, { host, locationsById } = {}) {
     };
   }
 
-  // 3. A PICKUP POINT.
-  const locationId = ownPositiveInt(party, 'pickup_location_id');
+  // 3. A PICKUP POINT — the PLACE the bag goes to.
+  //
+  // ⚠ A COLLECTOR-BORNE BAG WITH NO PLACE YET (PO 2026-12-12, learnings 06
+  // §collectors) is filed under the COLLECTOR's own row. A person is a
+  // `pickup_locations` row too, so `loc<id>` stays inside the key grammar and the
+  // group names itself after the person — exactly where such a bag sat before the
+  // list was split into places and people. Once the bundle has a place
+  // (`helpers/pickup.js` materialises it on the row), the bag joins that place's
+  // group; WHO takes it over is then read off the row (`pickup_collector_name`),
+  // not off this classification — the return shape is unchanged on purpose.
+  const locationId = ownPositiveInt(party, 'pickup_location_id') ?? ownPositiveInt(party, 'pickup_collector_id');
   if (locationId) {
     const location = locationRow(locationId, locationsById);
     return {

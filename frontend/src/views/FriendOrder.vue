@@ -279,10 +279,36 @@ const deliveryMethodOptions = computed(() => {
 
 // Locations + the trailing "Iné" (`null`), so the pickup section is ONE `v-for`
 // over one RadioRow markup rather than a loop plus a hand-copied last row.
-const pickupOptions = computed(() => [
-  ...pickupLocations.value.map((loc) => ({ value: loc.id, label: loc.name, sub: loc.address || '' })),
-  { value: null, label: 'Iné', sub: '' }
-])
+//
+// ⚠ PLACES, then PEOPLE (PO 2026-12-12, learnings 06 §collectors). A row of the public
+// feed is a place („Neškôlka") or a person who takes the bag over („Janči"); the
+// friend picks ONE of either kind. Both are rows of one list with unique ids, so the
+// radio group keeps its single `selectedPickupLocationId` model — only the SUBMIT
+// asks which column the id belongs in (`isCollectorId`). The two headings exist only
+// when there is at least one person, so a circle without people sees the modal it
+// always saw.
+const pickupPlaces = computed(() => pickupLocations.value.filter((loc) => loc.kind !== 'person'))
+const pickupPeople = computed(() => pickupLocations.value.filter((loc) => loc.kind === 'person'))
+const pickupOptions = computed(() => {
+  const row = (loc) => ({ value: loc.id, label: loc.name, sub: loc.address || '' })
+  const split = pickupPeople.value.length > 0
+  return [
+    ...(split && pickupPlaces.value.length > 0 ? [{ heading: 'Odberné miesto', key: 'h-places' }] : []),
+    ...pickupPlaces.value.map(row),
+    ...(split ? [{ heading: 'Prevzatie od priateľa', key: 'h-people' }] : []),
+    ...pickupPeople.value.map(row),
+    { value: null, label: 'Iné', sub: '' }
+  ]
+})
+
+/** Is this picker id a PERSON (⇒ `pickup_collector_id`) rather than a place? */
+function isCollectorId(id) {
+  if (!id) return false
+  if (pickupPeople.value.some((loc) => loc.id === id)) return true
+  // A collector deactivated after this order chose them is not in the feed any more;
+  // the order row still knows which column the id came from.
+  return order.value?.pickup_collector_id === id
+}
 
 // Payment state
 const paymentIban = ref('')
@@ -652,6 +678,10 @@ const orderPickupText = computed(() => {
   const row = order.value
   if (!row) return { text: '', data: '' }
   if (row.packeta_address) return { text: 'Packeta · ', data: row.packeta_address }
+  // WHO takes the bag over is the friend's own answer (PO 2026-12-12) and comes before
+  // the place: with a collector, the place is where the ADMIN drops the bundle, not
+  // where this friend goes.
+  if (orderPickup.value?.pickup_collector_name) return { text: 'Prevezme ', data: orderPickup.value.pickup_collector_name }
   if (orderPickup.value?.pickup_location_name) return { text: '', data: orderPickup.value.pickup_location_name }
   return { text: '', data: orderPickup.value?.pickup_location_note || row.pickup_location_note || '' }
 })
@@ -1259,6 +1289,13 @@ async function submitOrder() {
   if (order.value?.packeta_address) {
     deliveryMethod.value = 'packeta'
     packetaAddress.value = order.value.packeta_address
+  } else if (order.value?.pickup_collector_id) {
+    // Before the place: with a collector, `pickup_location_id` is the bundle's place
+    // (inherited or admin-assigned), never what this friend picked.
+    deliveryMethod.value = 'pickup'
+    selectedPickupLocationId.value = order.value.pickup_collector_id
+    pickupLocationNote.value = ''
+    packetaAddress.value = friend.value?.packeta_address || ''
   } else if (order.value?.pickup_location_id) {
     deliveryMethod.value = 'pickup'
     selectedPickupLocationId.value = order.value.pickup_location_id
@@ -1295,11 +1332,18 @@ async function doSubmitOrder() {
           pickup_location_id: null,
           pickup_location_note: null
         }
-      : {
-          use_parcel_delivery: false,
-          pickup_location_id: selectedPickupLocationId.value || null,
-          pickup_location_note: selectedPickupLocationId.value ? null : (pickupLocationNote.value || null)
-        }
+      : isCollectorId(selectedPickupLocationId.value)
+        ? {
+            use_parcel_delivery: false,
+            pickup_collector_id: selectedPickupLocationId.value,
+            pickup_location_id: null,
+            pickup_location_note: null
+          }
+        : {
+            use_parcel_delivery: false,
+            pickup_location_id: selectedPickupLocationId.value || null,
+            pickup_location_note: selectedPickupLocationId.value ? null : (pickupLocationNote.value || null)
+          }
     const result = await api.submitOrderByFriend(activeCycleId.value, friend.value.id, pickupData)
     order.value = result.order
     applyOrderPayment(result)
@@ -2764,9 +2808,17 @@ defineExpose({ openShareDialog, cartTotal, ownOrder, openPaymentModal })
         style="display:flex;flex-direction:column;gap:8px;border-top:2px solid rgba(10,10,10,0.12);padding-top:12px"
         data-testid="pickup-section"
       >
+        <template v-for="opt in pickupOptions" :key="opt.heading ? opt.key : (opt.value === null ? 'other' : opt.value)">
+        <!-- The two group headings (places / people) — present only when the feed
+             has at least one person; APP copy, so not `data-user-copy`. -->
+        <div
+          v-if="opt.heading"
+          class="sub"
+          style="font-size:12.5px;font-weight:700;line-height:normal;margin-top:2px"
+          data-testid="pickup-group-heading"
+        >{{ opt.heading }}</div>
         <label
-          v-for="opt in pickupOptions"
-          :key="opt.value === null ? 'other' : opt.value"
+          v-else
           class="radiorow card flat"
           :style="{
             padding: '11px 13px',
@@ -2811,6 +2863,7 @@ defineExpose({ openShareDialog, cartTotal, ownOrder, openPaymentModal })
             <b :data-user-copy="opt.value === null ? null : ''">{{ opt.label }}</b> <span v-if="opt.sub" class="sub" data-user-copy>{{ opt.sub }}</span>
           </span>
         </label>
+        </template>
         <!-- The note is a SIBLING of the "Iné" row, not a child of its label
              (prototype), so typing in it cannot re-fire the label's selection. -->
         <input

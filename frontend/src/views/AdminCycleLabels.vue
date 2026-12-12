@@ -174,6 +174,10 @@ function printSheet() {
                  phone yet, and a reserved line keeps every label the same shape
                  while the numbers are filled in over time. -->
             <div class="contact" :class="{ missing: !label.phone }">{{ label.phone || '—' }}</div>
+            <!-- Three facts, three lines (PO 2026-12-12): the NAME above is who
+                 ordered; this is whom the bag is handed to when that is somebody
+                 else; the line under it is where the bag goes. -->
+            <div v-if="label.collector" class="place" data-testid="label-collector">Odovzdať: {{ label.collector }}</div>
             <div v-if="label.place" class="place">Odber: {{ label.place }}</div>
             <div class="rule"></div>
             <div class="lbl-items" data-role="items">

@@ -388,3 +388,155 @@ file run on its own, **every one exit 0 with ZERO skips**: `pickup-active-gate` 
 `nonstring-body-shape` 272 · `malformed-body` 19 · `api-security` 80 = **474 passed / 0
 failed / 0 skipped**. `order-pickup-edit` and the two body-shape files ran UNMODIFIED, as
 the row required — they are what pins the refusal's status and sentence, and neither moved.
+
+---
+
+## §collectors — PLACE vs PERSON: who takes the bag over (PO 2026-12-12)
+
+**The problem, measured on production before a line was written.** The „Miesta
+vyzdvihnutia" list held 10 active rows, of which only three were places (Neškôlka, Lego
+doma, Domcheck) — the other seven were PEOPLE (Janči Timoranský, Luky Hlásny, Adam Filo, …).
+In the December round 20 of the 32 orders with a „place" pointed at a person. So „MyG picks
+her coffee up from Janči, who collects at Domček" was stored as „MyG's pickup point is
+Janči" — the place was nowhere, the board had a group per person, and the label could not
+say where the bag physically goes. In that round Janči had not ordered at all, so the place
+could not even be derived from his own order.
+
+**PO decisions (2026-12-12), the whole brief.** (1) The list is split into places and
+people; a friend picks ONE of either kind. (2) A collector picks a PLACE for their own
+order, never another person; whoever named them inherits that place — and the admin can set
+or change it by hand („robiť celé manuálne v prvom kroku"). (3) The admin manages the list
+of people, as before. (4) „Soltys → Michalíkovci → Felix" is not a chain: Michalíkovci are
+the person, Felix is a place. (5) Two WhatsApp texts are wanted — one for the friend („kávu
+má pre teba Janči"), one for the collector („preberáš 3 objednávky") — **NOT BUILT YET**,
+see „Not done" below.
+
+### The model — one table, one new column, a MATERIALISED place
+
+- `pickup_locations.kind` (`'place'` | `'person'`, DEFAULT `'place'`) and
+  `pickup_locations.friend_id` (which friend a person row IS — nullable: Adam Filo and Felix
+  have no account). ALTER only, like `for_coffee`.
+- `orders.pickup_collector_id` and `guest_order_links.pickup_collector_id` (CREATE **and**
+  ALTER on the link table — the documented exception again). A party's pickup is now THREE
+  columns on both stores: collector (who), location (the PLACE), note („Iné", never beside a
+  collector).
+- ⚠ **A person stays a row of `pickup_locations` ON PURPOSE.** It is what kept the change
+  small: `loc<id>` stays the only pickup key grammar, `deliveryOf()`'s return shape is
+  untouched, the name lookups (`pickupOf`, `delivery.js locationRow`, `segments.js`
+  `locationsById`) already resolve a person's name, and `pickupLocationInUse()` only grew
+  two more COUNTs. A separate `collectors` table would have needed a second key space in
+  `segment-keys.js`, the group hand-over route and the board.
+- ⚠ **The place of a collector's bundle is MATERIALISED on every row of the bundle, not
+  resolved at read time.** `pickup_location_id` has ~8 readers (board, labels, orders tab,
+  friend history, hand-over, WhatsApp segments, the friend badge). With a read-time
+  resolution every one of them would have had to learn the rule, and two of them disagreeing
+  is an admin driving to the wrong place. With the column written, every reader keeps
+  reading one column. The price is the write-side fan-out below, which lives in ONE file.
+- ⚠ **A BUNDLE HAS ONE PLACE.** Every write of a bundle's place goes to all rows of that
+  (cycle, collector), in both stores (`setBundlePlace`). Three doors, all in
+  `helpers/pickup.js`:
+  1. the COLLECTOR names their own place (`POST …/submit`, or the admin PATCH on the
+     collector's party) ⇒ `propagateOwnPlace()` writes it to everyone who named a person row
+     linked to that friend;
+  2. the admin PATCHes `{ pickup_location_id }` on any member of a bundle ⇒ the whole bundle
+     moves, the collector stays;
+  3. a friend JOINS a bundle (submit or admin `{ pickup_collector_id }`) ⇒ they get
+     `collectorPlace()` = the collector's own pickup, else a place already assigned to the
+     bundle, else NULL.
+  Last write wins. A collector's note or Packeta moves nobody (it names no place to follow).
+  The collector's OWN order is the bundle's source, not a member: an admin bundle
+  assignment on a follower does not rewrite it.
+- ⚠ **No place yet ⇒ the bag is filed under the PERSON** (`delivery.js`: the key falls back
+  to `loc<pickup_collector_id>`). That is exactly the group such a bag sat in before the
+  split, so „which people have a bundle forming" is visible on the board with no new UI —
+  the PO's „prvý krok, kedy uvidím, že viacej ľudí chce zásielku od Jančiho". A person row
+  gets a plan card ONLY while a bag is filed under it, never an empty one (places still do).
+
+### Re-classifying a row is a DATA operation (`convertLocationKind`)
+
+`PATCH /pickup-locations/:id { kind }` moves every party that points at the row into the
+column its new kind is stored in, in one transaction:
+
+- → `person`: `pickup_location_id = X` becomes `pickup_collector_id = X, location NULL`.
+  ⚠ **This changes NO screen by itself** — same `loc<X>` key, same label — which is why it is
+  safe on completed rounds and on rounds with frozen WhatsApp segment keys
+  (`handed_over:pickup:<X>:<date>` still names the group the bag is in). Then
+  `syncCollector()` fills still-empty bundle places from `collectorPlace()` in **open/locked
+  rounds only**: re-filing a handed-out round under another place would move history.
+- → `place`: the exact inverse (and the friend link is cleared).
+- Setting `friend_id` runs `syncCollector()` too — a link is a new inheritance source.
+- `kind` and `friend_id` are validated BEFORE any write of the PATCH (the route used to
+  write field by field; a refused body must not leave the row half-renamed — pinned by a
+  refusal that carries a rename and a read-back).
+
+### The routes
+
+- `POST …/submit` accepts `pickup_collector_id` (an ACTIVE PERSON row, `activeCollector()`;
+  refused 400 „Vybraná osoba neexistuje alebo nie je aktívna"); the Packeta branch and the
+  place/note branch both clear the collector. `activeLocation()` now also requires
+  `kind = 'place'` — the statement the FUP-T25 grep counts is unchanged as a prefix, and
+  `activeCollector()` is deliberately written in another column order so that grep still
+  returns ONE hit.
+- Admin `PATCH …/pickup` grammar (each refusal reads the row back in the spec):
+  `{ pickup_collector_id: <id> }` alone ⇒ into a bundle; `{ pickup_location_id }` ⇒ unchanged
+  for a party without a collector, BUNDLE assignment for one with; `{ pickup_collector_id:
+  null, pickup_location_id }` ⇒ leave the bundle; `{ pickup_location_note }` ⇒ note, collector
+  and place cleared. A person beside a place/note is 400; a bare `{ pickup_collector_id:
+  null }` falls into the old one-of-two 400. The response gains `pickup_collector_id`,
+  `pickup_collector_name` and `bundle_updated` (OTHER rows that followed).
+- The PUBLIC `GET /pickup-locations` now selects NAMED columns: `kind` is published,
+  `friend_id` (which friend „Janči" is) is not — it was `SELECT *` on a route with no auth.
+- `GET /cycles/:id/labels`: every label carries `collector` (null when the friend collects
+  it themselves). A guest label carries its HOST's place and collector. ⚠ Side fix: the
+  guests of a host with no own order used to print NO place at all (`guestLabelsFor(host,
+  null)`); they now print the host's effective pickup through `readPickup()`.
+- Plan cards: zero-count cards are for active PLACES only.
+- `segments.js`: for a collector-borne bag WITH a place, `{miesto}` is the collector's name —
+  the same words that friend's message carried while the person was a row of the places
+  list — while the SEGMENT is the place's (`handed_over:pickup:<place>:<date>`).
+
+### The screens
+
+- `AdminSettings.vue`: one card, two sections („Odberné miesta" / „Osoby, ktoré preberajú za
+  iných"); a row moves through its menu („Je to osoba" / „Je to miesto", behind a confirm —
+  it moves orders); a person row has a friend `<select>`.
+- `PickupLocationPicker.vue`: the first pill lists places and people in two `<optgroup>`s
+  (only when a person exists — otherwise the shipped flat list, option for option); a party
+  WITH a collector gets a SECOND pill, the bundle's place (`…-place-select-<friend>`),
+  dashed while unset. `CycleDetail` re-reads its rows when `bundle_updated > 0` (which rows
+  followed is the server's knowledge — the person ↔ friend link is not on that screen);
+  `Distribution` already re-fetches.
+- `Distribution.vue`: inside a delivery group a collector's parties sort together
+  (`sortedByBundle` — self-collecting parties first, by name, unchanged); a print-only
+  „odovzdať: {name}" badge.
+- `AdminCycleLabels.vue`: „Odovzdať: {collector}" above „Odber: {place}". The big name is who
+  ordered.
+- `FriendOrder.vue`: the picker shows „Odberné miesto" and „Prevzatie od priateľa" headings
+  only when the feed has a person; ONE radio model for both kinds (ids are unique across the
+  table), the SUBMIT decides the column (`isCollectorId`). The friend badge reads „Prevezme
+  {name}" — the collector before the place, because with a collector the place is the
+  admin's logistics, not where this friend goes. `friends.js orderPickupName` likewise.
+
+### Not done — recorded so nobody assumes otherwise
+
+- **The two WhatsApp texts (PO item 5).** Needs a new template key / placeholder in module
+  21's closed vocabulary and a recipient kind for „the collector gets told how many bags";
+  today the friend's `pickup` message names the collector in `{miesto}` and the collector
+  gets nothing.
+- **A collector cannot be stopped from naming themselves or another person** (the picker
+  does not know which person row is „me": `friend_id` is not public). Harmless — such a
+  bundle just has no place until the admin sets one — and it is what production's history
+  already contains (Janko Dzúrik → „Janko Dzurik").
+- **One person row = at most one friend.** „Peťa R./Nasťa P." is two people; link one, or
+  none and place the bundle by hand.
+- **Labels are still ordered by name**, not by place/bundle.
+- **`e2e` template:** person names in `pickup_locations` were never scrubbed (they predate
+  this change); the new columns add no new PII.
+
+### Tests
+
+`e2e/tests/pickup-collectors.spec.js` (21 tests: the list, submit + inheritance in both
+orders of events, the admin grammar with read-back refusals, the link store + guest label,
+re-classification, the hand-over message, three UI passes). **Mutation-proved**:
+`propagateOwnPlace()` returning 0 reds the inheritance test. ⚠ The file deletes or
+deactivates every `pickup_locations` row it created — the table is global.

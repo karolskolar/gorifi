@@ -31,6 +31,15 @@
 // exact drift the "one home" rule exists to prevent. The parent's only job is to hand
 // over the current values and patch its own row from `updated`.
 //
+// ⚠ PLACE vs PERSON (PO 2026-12-12, learnings 06 §collectors). `locations` now holds
+// both kinds (`kind: 'place' | 'person'`), and a party's pickup is „a place" OR „a
+// person takes it over" — the first pill says which, in two `<optgroup>`s (rendered
+// only when there is at least one person, so a circle without people keeps the flat
+// list). For a party WITH a collector a SECOND pill appears: the place the
+// collector's bundle goes to. It writes `{ pickup_location_id }` alone, which the
+// server applies to the WHOLE bundle (one collector, one place) — the response's
+// `bundle_updated` tells the parent that other rows moved too.
+//
 // ⚠ ADMIN SKIN ONLY — shadcn / Tailwind utilities, zero `neo/` classes, zero theme
 // tokens, no `.app` scope (01-architecture design-system scope rule).
 import { ref, computed, watch, nextTick } from 'vue'
@@ -51,6 +60,10 @@ const props = defineProps({
   locationName: { type: String, default: '' },
   // The friend's free-text "Iné" answer, when they chose no configured location.
   note: { type: String, default: '' },
+  // WHO takes the bag over (a person row) and its joined name — same two-prop reason
+  // as the location pair above: a deactivated person is not in `locations`.
+  collectorId: { type: [Number, String], default: null },
+  collectorName: { type: String, default: '' },
   // ⚠ A PACKETA ORDER IS NOW SWITCHABLE (PO decision, 2026-09-03, reversing
   // 2026-09-02's flat refusal), but not silently — see `parcelWarning`.
   packetaAddress: { type: String, default: '' },
@@ -78,20 +91,32 @@ const noteText = computed(() => String(props.note || '').trim())
 const isParcel = computed(() => !!String(props.packetaAddress || '').trim())
 const feeAmount = computed(() => Number(props.deliveryFee || 0))
 
+// With a collector the FIRST pill shows the person; the place has its own pill.
 function currentValue() {
+  if (props.collectorId) return String(props.collectorId)
   if (props.locationId) return String(props.locationId)
   if (noteText.value) return NOTE_CURRENT
   return ''
+}
+
+function currentPlaceValue() {
+  return props.collectorId && props.locationId ? String(props.locationId) : ''
 }
 
 // ⚠ `v-model` on the select, NOT `:value`. Vue's `v-model` for `<select>` re-applies
 // the selection AFTER the `v-for` options have been patched; a bound `:value` is set on
 // the element before its options exist and silently falls back to the first option.
 const model = ref(currentValue())
-watch(() => [props.locationId, noteText.value], () => { model.value = currentValue() })
+const placeModel = ref(currentPlaceValue())
+watch(() => [props.locationId, noteText.value, props.collectorId], () => {
+  model.value = currentValue()
+  placeModel.value = currentPlaceValue()
+})
 
-const options = computed(() => {
-  const list = (props.locations || []).map((loc) => ({ value: String(loc.id), label: loc.name }))
+const placeOptions = computed(() => {
+  const list = (props.locations || [])
+    .filter((loc) => loc.kind !== 'person')
+    .map((loc) => ({ value: String(loc.id), label: loc.name }))
   if (props.locationId && !list.some((o) => o.value === String(props.locationId))) {
     // A soft-deleted location the friend picked while it was still active. Listed so
     // the pill tells the truth; picking anything else moves the order off it for good.
@@ -100,7 +125,24 @@ const options = computed(() => {
   return list
 })
 
+const personOptions = computed(() => {
+  const list = (props.locations || [])
+    .filter((loc) => loc.kind === 'person')
+    .map((loc) => ({ value: String(loc.id), label: loc.name }))
+  if (props.collectorId && !list.some((o) => o.value === String(props.collectorId))) {
+    list.unshift({ value: String(props.collectorId), label: props.collectorName || 'Neaktívna osoba' })
+  }
+  return list
+})
+
+// The first pill's places. When nobody is a person this is the whole list — the
+// shipped DOM, option for option.
+const options = placeOptions
+
+const isPersonValue = (value) => personOptions.value.some((o) => o.value === value)
+
 const currentLabel = computed(() => {
+  if (props.collectorId) return props.collectorName || 'Neaktívna osoba'
   if (props.locationId) return props.locationName || 'Neaktívne miesto'
   if (noteText.value) return noteText.value
   if (isParcel.value) return 'Packeta'
@@ -109,6 +151,7 @@ const currentLabel = computed(() => {
 
 // The shipped badge's own colours, so the table reads exactly as before at rest.
 const tone = computed(() => {
+  if (props.collectorId) return 'border-violet-400 text-violet-700 bg-violet-50'
   if (props.locationId) return 'border-blue-400 text-blue-600 bg-blue-50'
   if (noteText.value) return 'border-gray-400 text-gray-600 bg-gray-50'
   if (isParcel.value) return 'border-red-400 text-red-600 bg-red-50'
@@ -148,6 +191,7 @@ async function save(body) {
     // wrong address. The select snaps back to what is actually stored.
     error.value = e.message
     model.value = currentValue()
+    placeModel.value = currentPlaceValue()
   } finally {
     pending.value = false
   }
@@ -162,6 +206,17 @@ function commit(body) {
     return
   }
   save(body)
+}
+
+// The SECOND pill: the place of the collector's bundle. `{ pickup_location_id }`
+// alone — the collector stays, and the server writes the place to the whole bundle.
+function onPlaceChange(event) {
+  const value = event.target.value
+  if (value === '' || value === currentPlaceValue()) {
+    placeModel.value = currentPlaceValue()
+    return
+  }
+  save({ pickup_location_id: Number(value) })
 }
 
 function onChange(event) {
@@ -180,7 +235,16 @@ function onChange(event) {
     model.value = currentValue()
     return
   }
-  commit({ pickup_location_id: Number(value) })
+  if (isPersonValue(value)) {
+    commit({ pickup_collector_id: Number(value) })
+    return
+  }
+  // A place picked in the FIRST pill of a party that has a collector means „no
+  // collector any more — they collect it there themselves": the explicit `null`
+  // takes the party out of the bundle instead of re-placing the bundle.
+  commit(props.collectorId
+    ? { pickup_location_id: Number(value), pickup_collector_id: null }
+    : { pickup_location_id: Number(value) })
 }
 
 function saveNote() {
@@ -249,10 +313,44 @@ function cancelConfirm() {
         <!-- Placeholder only: the route refuses clearing a pickup back to empty, so
              this is never a selectable target. Same for a parcel order, whose current
              state is "Packeta" and cannot be re-selected. -->
-        <option v-if="!locationId && !noteText" value="" disabled>{{ isParcel ? 'Packeta' : 'Nezadané' }}</option>
-        <option v-if="!locationId && noteText" :value="NOTE_CURRENT">{{ noteText }}</option>
-        <option v-for="opt in options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        <option v-if="!locationId && !noteText && !collectorId" value="" disabled>{{ isParcel ? 'Packeta' : 'Nezadané' }}</option>
+        <option v-if="!locationId && noteText && !collectorId" :value="NOTE_CURRENT">{{ noteText }}</option>
+        <template v-if="personOptions.length > 0">
+          <optgroup label="Miesta">
+            <option v-for="opt in options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </optgroup>
+          <optgroup label="Osoby">
+            <option v-for="opt in personOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </optgroup>
+        </template>
+        <option v-for="opt in options" v-else :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         <option :value="NOTE_NEW">Iné (poznámka)…</option>
+      </select>
+      <svg
+        class="pointer-events-none absolute right-1.5 h-3 w-3 opacity-60"
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+      >
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" />
+      </svg>
+    </span>
+    <!-- The collector's BUNDLE place — only on a party somebody else collects for.
+         Dashed while nobody has said where the bundle goes. -->
+    <span v-if="collectorId && !noteMode" class="relative inline-flex items-center">
+      <select
+        v-model="placeModel"
+        :disabled="pending"
+        :title="locationId ? (locationName || 'Neaktívne miesto') : 'Miesto, kam balíky tejto osoby pôjdu'"
+        :class="[
+          'h-6 max-w-[11rem] cursor-pointer appearance-none truncate rounded-full border pl-2 pr-6 text-xs font-semibold disabled:opacity-50',
+          locationId ? 'border-blue-400 text-blue-600 bg-blue-50' : 'border-dashed border-input text-muted-foreground bg-background',
+        ]"
+        :data-testid="tid('place-select')"
+        @change="onPlaceChange"
+      >
+        <option value="" disabled>→ miesto?</option>
+        <option v-for="opt in placeOptions" :key="opt.value" :value="opt.value">→ {{ opt.label }}</option>
       </select>
       <svg
         class="pointer-events-none absolute right-1.5 h-3 w-3 opacity-60"

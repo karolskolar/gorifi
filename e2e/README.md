@@ -402,6 +402,14 @@ public-flow smoke tests and the admin login/guard/logout UI flow.
   own source to pin that the reference question is asked in ONE place, since a second
   hand-written COUNT at the call site is exactly how this bug arrives. No auth test: the
   route is already in `ADMIN_ENDPOINTS`.
+- `tests/pickup-collectors.spec.js` — PLACE vs PERSON (PO 2026-12-12, learnings 06
+  §collectors): `pickup_locations.kind` + the friend link and their refusals, the public
+  feed never publishing `friend_id`, a submit with `pickup_collector_id`, INHERITANCE of the
+  collector's place in both orders of events, the admin PATCH grammar (bundle assignment /
+  leaving a bundle, every refusal read back), the link store + the guest label,
+  re-classifying a row (no group changes), the hand-over message naming the person, and UI
+  passes on the label, the admin's second pill and the friend's two-heading picker. Needs
+  no `DB_PATH`. ⚠ Deletes/deactivates every `pickup_locations` row it creates.
 - `tests/pickup-active-gate.spec.js` — FUP-T25: the OTHER pickup question, "is this point
   **choosable**?" (`active = 1`), asked of both writers of `pickup_location_id` at once.
   `POST …/submit` (the friend chooses) and `PATCH …/pickup` (the admin corrects) are the
