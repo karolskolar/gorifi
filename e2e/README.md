@@ -402,6 +402,10 @@ public-flow smoke tests and the admin login/guard/logout UI flow.
   own source to pin that the reference question is asked in ONE place, since a second
   hand-written COUNT at the call site is exactly how this bug arrives. No auth test: the
   route is already in `ADMIN_ENDPOINTS`.
+- `tests/packeta-contact.spec.js` — the Packeta parcel's phone + e-mail on the ORDER (PO
+  2026-12-13, learnings 01 §Packeta contact): the submit's shapes, the board and label reading
+  the order's contact before the profile's, the „chýba …" warning, Bearer-only publication,
+  the required form fields and „uložiť do profilu".
 - `tests/undelivered-items.spec.js` — undelivered order lines (PO 2026-12-13, learnings 18):
   the refusals, the reduced order + total, the friend refund's one ledger row and lowered
   `paid_amount`, the re-priced charge of a packed order, the undo, the emptied bag leaving

@@ -155,7 +155,14 @@ test.beforeAll(async () => {
 
   const username = `rdfo4_${uniq}`.slice(0, 30)
   const name = `RDFO4 Hostitel ${uniq}`
-  const created = await admin('/api/friends', { method: 'post', data: { name } })
+  // ⚠ WITH a profile contact (PO 2026-12-13, `packeta-contact.spec.js`): the Packeta
+  // form requires a phone and an e-mail, pre-filled from the profile. A fixture
+  // friend without them could never press „Potvrdiť a odoslať" on a Packeta order,
+  // and one whose typed contact DIFFERS from the profile would fire a second profile
+  // PATCH into the save-as-default assertions below.
+  const created = await admin('/api/friends', {
+    method: 'post', data: { name, phone: '0905 404 404', email: `rdfo4.${uniq}@example.sk` },
+  })
   expect(created.status(), 'friend create').toBe(201)
   const row = await created.json()
 

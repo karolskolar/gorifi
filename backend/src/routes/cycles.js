@@ -829,10 +829,13 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
   // Get friends who have submitted orders for this cycle (global friends)
   // Include packed status and balance
   const friendsWithOrders = db.prepare(`
-    SELECT f.id, f.name, f.phone, o.id as order_id, o.status, o.paid, o.total, o.packed, o.packed_at,
+    SELECT f.id, f.name, o.id as order_id, o.status, o.paid, o.total, o.packed, o.packed_at,
            -- The Packeta row shows the e-mail beside the phone (PO 2026-11-12): a Packeta
            -- parcel needs both. A Packeta GUEST party carries its own guest_email.
-           f.email,
+           -- PO 2026-12-13: a Packeta order carries the PARCEL's own contact; it wins
+           -- over the profile's (which may hold neither). A pickup order: the profile's.
+           CASE WHEN o.packeta_address IS NOT NULL THEN COALESCE(o.packeta_phone, f.phone) ELSE f.phone END AS phone,
+           CASE WHEN o.packeta_address IS NOT NULL THEN COALESCE(o.packeta_email, f.email) ELSE f.email END AS email,
            o.handed_over_at,
            o.pickup_location_id, o.pickup_location_note, pl.name as pickup_location_name,
            -- WHO takes the bag over (PO 2026-12-12) — a person row, NULL when the friend
@@ -1724,7 +1727,9 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
     SELECT o.id AS order_id, o.friend_id, o.packeta_address,
            o.pickup_location_id, o.pickup_location_note, pl.name AS pickup_location_name,
            pc.name AS pickup_collector_name,
-           f.name, f.phone, f.email
+           f.name,
+           -- The parcel's own contact first, the profile's second (PO 2026-12-13).
+           COALESCE(o.packeta_phone, f.phone) AS phone, COALESCE(o.packeta_email, f.email) AS email
     FROM orders o
     JOIN friends f ON f.id = o.friend_id
     LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id

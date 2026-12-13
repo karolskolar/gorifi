@@ -344,3 +344,49 @@ distribution grams — untouched). `routes/live-cycle.js` and `routes/analytics.
 backend (measured). `guest-aggregation.spec.js` (tier tip moved to 49 + 1 = 50 kg; margin on the
 friend + guest value; per-person averages) and `guest-rewards.spec.js` (0.9 = 4.5 / 5) were re-pinned to the new
 definitions, superseded lines struck in place.
+
+## §Packeta contact — the parcel's phone and e-mail travel on the order (PO 2026-12-13)
+
+**The gap.** Packeta needs a phone and an e-mail on every parcel. The friend's submit
+form asked for the pickup POINT only; the board (`Distribution.vue`) and the label sheet
+read the contact from the PROFILE (`friends.phone` / `friends.email`, PO 2026-11-12). A
+friend whose profile holds neither — December 2026 had one of three Packeta friends —
+produced a parcel the admin could not send, and nothing on the row said why: it showed
+the address and simply no contact.
+
+**The change.**
+- `orders.packeta_phone` / `orders.packeta_email` (ALTERs). `POST …/submit` is the only
+  writer, in its Packeta branch: a wrong shape is a 400 `{field}` BEFORE any write (phone
+  ≤ 32, e-mail ≤ 160 + `mailer.js EMAIL_SHAPE`); absent / `null` / blank leaves the stored
+  value alone (`COALESCE(?, col)`) — an older client's re-submit must not blank it. The
+  SERVER does not require them (stale bundles and API callers keep working); the FORM does.
+  Not a WhatsApp recipient column, so no `phone_e164` twin. The other branches do not clear
+  them: every reader gates on `packeta_address`.
+- `FriendOrder.vue`'s Packeta section: two required inputs (`packeta-phone`,
+  `packeta-email`, `maxlength` 32 / 160), pre-filled from the order (a re-submit) else the
+  profile; „Potvrdiť a odoslať" is disabled — with a JS guard in
+  `confirmPickupAndSubmit()` — until the address, a phone and a well-shaped e-mail are
+  there. „Uložiť telefón a e-mail do profilu" (`save-packeta-contact`) is rendered ONLY
+  when what was typed differs from the profile, ticked by default, and PATCHes the profile
+  in the same non-blocking `try/catch` as the address default. ⚠ Unlike the ADDRESS default
+  (unticked, 04 resolved conflict #11) this one is ticked: the question IS „keep it for
+  next time?", and it is always on screen when it applies.
+- Readers: `/distribution` publishes `COALESCE(o.packeta_phone, f.phone)` (and e-mail) for a
+  Packeta order — the profile's contact for a pickup order, as before — and `/labels` the
+  same. The board adds a red „chýba telefón a e-mail" (`bag-contact-missing-<id>`) on a
+  Packeta row with either missing, guest parties included.
+
+**Who may read it.** The contact is PII, and under the legacy shared password anyone who
+knows it can read any friend's order. So `routes/orders.js orderFor(req, order)` strips
+the two columns from every friend-facing response unless the caller holds a Bearer session
+(always the owner there), and the order GET's `friend` block carries the profile `phone` /
+`email` for the pre-fill under the same condition. Pinned in `packeta-contact.spec.js` §3.
+
+**Fixture fact.** A spec that drives the Packeta form in the browser needs a friend WITH a
+profile phone + e-mail (or must type both): `order-modals.spec.js` and
+`money-rounding.spec.js` create theirs that way now. A typed contact that DIFFERS from the
+profile fires a second profile PATCH — relevant to any test counting those.
+
+**Not built.** A guest's Packeta checkout already requires both (module 20). The admin
+cannot edit an ORDER's parcel contact — only the friend's profile (Priatelia → upraviť),
+which the board falls back to.
