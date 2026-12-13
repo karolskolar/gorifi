@@ -567,6 +567,20 @@ function initDb() {
     // Column already exists, ignore
   }
 
+  // The PARCEL's contact (PO 2026-12-13, learnings 01 §Packeta contact): Packeta needs
+  // a phone and an e-mail on every parcel, and until now the only source was the
+  // friend's PROFILE — which may hold neither. The order's Packeta submit now carries
+  // them; the board and the labels read the order's first, the profile's second.
+  // Not a WhatsApp recipient column: no `phone_e164` twin (that rule is for
+  // `friends.phone` / the guest phones). `routes/orders.js` submit is the only writer.
+  for (const column of ['packeta_phone', 'packeta_email']) {
+    try {
+      db.run(`ALTER TABLE orders ADD COLUMN ${column} TEXT`);
+    } catch (e) {
+      // Column already exists, ignore
+    }
+  }
+
   // Migration: Add parcel delivery columns to orders
   try {
     db.run('ALTER TABLE orders ADD COLUMN delivery_fee REAL DEFAULT 0');

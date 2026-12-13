@@ -1806,6 +1806,13 @@ async function confirmHandover() {
                     <template v-if="friend.email">
                       · <span :data-testid="`bag-email-${rowTid(friend)}`">{{ friend.email }}</span>
                     </template>
+                    <!-- A parcel cannot be sent without BOTH (PO 2026-12-13): say what
+                         is missing rather than show a row that only looks complete. -->
+                    <span
+                      v-if="!friend.delivery.phone || !friend.email"
+                      class="font-semibold text-red-600"
+                      :data-testid="`bag-contact-missing-${rowTid(friend)}`"
+                    > · chýba {{ [!friend.delivery.phone ? 'telefón' : '', !friend.email ? 'e-mail' : ''].filter(Boolean).join(' a ') }}</span>
                   </template>
                   <template v-else-if="friend.delivery?.type === 'in_person' && friend.delivery.target_detail">
                     {{ friend.delivery.target_detail }}

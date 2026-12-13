@@ -87,7 +87,12 @@ async function makeFriend(label) {
   const suffix = `_${uniq}${++friendSeq}`
   const username = `money_${String(label).toLowerCase().replace(/[^a-z0-9]/g, '')}`.slice(0, 30 - suffix.length) + suffix
   const name = `Money ${label} ${uniq}`
-  const created = await admin('/api/friends', { method: 'post', data: { name } })
+  // ⚠ WITH a profile contact (PO 2026-12-13, `packeta-contact.spec.js`): the Packeta
+  // form requires a phone and an e-mail and pre-fills them from the profile.
+  const created = await admin('/api/friends', {
+    method: 'post',
+    data: { name, phone: '0905 505 505', email: `${username}@example.sk` },
+  })
   expect(created.status(), 'friend create').toBe(201)
   const row = await created.json()
 

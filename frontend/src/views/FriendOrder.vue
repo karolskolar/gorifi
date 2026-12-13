@@ -19,6 +19,7 @@ import NeoStepper from '@/components/neo/NeoStepper.vue'
 import NeoModal from '@/components/neo/NeoModal.vue'
 import ProductImageModal from '@/components/ProductImageModal.vue'
 import NeoCheckbox from '@/components/neo/NeoCheckbox.vue'
+import { EMAIL_SHAPE } from '@/lib/email-shape'
 import { snapTab } from '@/lib/snap-tab'
 import { itemsLabel } from '@/lib/plural'
 // ⚠ Aliased to `kg` so the two `{{ kg(...) }}` bindings in the stock bar keep
@@ -243,6 +244,24 @@ const packetaAddress = ref('')
 // wrong default for a persistent setting. `submitOrder()` re-clears it on every
 // open, so a previous tick never carries into the next order.
 const savePacketaAsDefault = ref(false)
+
+// The PARCEL's contact (PO 2026-12-13, learnings 01 §Packeta contact). Packeta needs a
+// phone and an e-mail on every parcel; until now the order form asked for neither and
+// the admin could only hope the profile held them. Both are REQUIRED here, pre-filled
+// from the order (a re-submit) or the profile, and travel on the submit as
+// `packeta_phone` / `packeta_email`.
+const packetaPhone = ref('')
+const packetaEmail = ref('')
+// „Uložiť do profilu" — offered only when what was typed differs from the profile, and
+// ticked by default: the question the friend is asked is whether to KEEP it for next
+// time, and a contact is not a setting an order would overwrite by surprise (the
+// checkbox is on screen, unlike #11's address default it is never applied silently).
+const saveContactToProfile = ref(true)
+const packetaContactOk = computed(() =>
+  !!packetaPhone.value.trim() && EMAIL_SHAPE.test(packetaEmail.value.trim()))
+const packetaContactDiffers = computed(() =>
+  packetaPhone.value.trim() !== (friend.value?.phone || '')
+  || packetaEmail.value.trim() !== (friend.value?.email || ''))
 
 // ---- 04 §UC-FO-010, the 4-scenario matrix, named ONCE ------------------------
 //
@@ -1291,6 +1310,11 @@ async function submitOrder() {
   // not silently persist the NEXT submit's address to the profile.
   savePacketaAsDefault.value = false
 
+  // The parcel's contact: what this order already carries, else the profile's.
+  packetaPhone.value = order.value?.packeta_phone || friend.value?.phone || ''
+  packetaEmail.value = order.value?.packeta_email || friend.value?.email || ''
+  saveContactToProfile.value = true
+
   // Pre-select based on existing order state
   if (order.value?.packeta_address) {
     deliveryMethod.value = 'packeta'
@@ -1335,6 +1359,8 @@ async function doSubmitOrder() {
       ? {
           use_parcel_delivery: true,
           packeta_address: packetaAddress.value.trim(),
+          packeta_phone: packetaPhone.value.trim(),
+          packeta_email: packetaEmail.value.trim(),
           pickup_location_id: null,
           pickup_location_note: null
         }
@@ -1413,6 +1439,18 @@ const successRevolutAmountLabel = computed(() =>
 )
 
 async function confirmPickupAndSubmit() {
+  // A `disabled` button does not stop a dispatched click (CLAUDE.md §Frontend).
+  if (deliveryMethod.value === 'packeta' && (!packetaAddress.value.trim() || !packetaContactOk.value)) return
+  // Keep the parcel's contact for next time, if the friend left the box ticked.
+  if (deliveryMethod.value === 'packeta' && saveContactToProfile.value && packetaContactDiffers.value) {
+    const contact = { phone: packetaPhone.value.trim(), email: packetaEmail.value.trim() }
+    try {
+      await api.updateFriendProfile(friend.value.id, contact)
+      friend.value = { ...friend.value, ...contact }
+    } catch (e) {
+      // Non-critical, proceed with order — the order itself carries the contact.
+    }
+  }
   // Optionally save Packeta address to profile
   if (deliveryMethod.value === 'packeta' && savePacketaAsDefault.value && packetaAddress.value.trim()) {
     try {
@@ -2912,6 +2950,46 @@ defineExpose({ openShareDialog, cartTotal, ownOrder, openPaymentModal })
           maxlength="160"
           placeholder="napr. Z-BOX Hlavná 15, Bratislava"
         />
+        <!-- The PARCEL's contact (PO 2026-12-13): Packeta needs both on every parcel.
+             `maxlength`s mirror `routes/orders.js` (32 / 160). -->
+        <label class="field-lbl" for="fo-packeta-phone" style="margin-top:10px">Telefón pre Packetu *</label>
+        <input
+          id="fo-packeta-phone"
+          v-model="packetaPhone"
+          class="inp"
+          type="tel"
+          inputmode="tel"
+          autocomplete="tel"
+          maxlength="32"
+          placeholder="napr. 0905 123 456"
+          data-testid="packeta-phone"
+        />
+        <label class="field-lbl" for="fo-packeta-email" style="margin-top:10px">E-mail pre Packetu *</label>
+        <input
+          id="fo-packeta-email"
+          v-model="packetaEmail"
+          class="inp"
+          type="email"
+          inputmode="email"
+          autocomplete="email"
+          maxlength="160"
+          placeholder="napr. meno@example.sk"
+          data-testid="packeta-email"
+        />
+        <div class="sub" style="margin-top:6px;line-height:normal">Na tieto údaje Packeta posiela informácie o zásielke.</div>
+        <label
+          v-if="packetaContactDiffers"
+          style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;line-height:normal;margin-top:10px"
+          @click.self="saveContactToProfile = !saveContactToProfile"
+        >
+          <NeoCheckbox
+            v-model="saveContactToProfile"
+            aria-label="Uložiť telefón a e-mail do profilu"
+            data-testid="save-packeta-contact"
+          />
+          <span @click="saveContactToProfile = !saveContactToProfile">Uložiť telefón a e-mail do profilu</span>
+        </label>
+
         <!-- Save-as-default. DEFAULT UNCHECKED (resolved conflict #11) — see the
              `savePacketaAsDefault` ref.
 
@@ -2945,7 +3023,7 @@ defineExpose({ openShareDialog, cartTotal, ownOrder, openPaymentModal })
         <button
           type="button"
           class="btn accent fo-foot-btn"
-          :disabled="deliveryMethod === 'packeta' && !packetaAddress.trim()"
+          :disabled="deliveryMethod === 'packeta' && (!packetaAddress.trim() || !packetaContactOk)"
           @click="confirmPickupAndSubmit"
         >Potvrdiť a odoslať</button>
       </template>

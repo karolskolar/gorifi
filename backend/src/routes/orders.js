@@ -7,6 +7,7 @@ import { gramsByProductFromItems, stockViolations } from '../helpers/stock.js';
 import { basePriceForVariant, applyMarkup, roundMoney } from '../helpers/pricing.js';
 import { cycleSubOrdersByHost, loadSubOrder } from '../helpers/guest-orders.js';
 import { orderIssues } from '../helpers/undelivered.js';
+import { EMAIL_SHAPE } from '../helpers/mailer.js';
 import {
   readHandedOverFlag, partyDelivery, inheritingGuests, orderStage, guestOrderStage,
 } from '../helpers/handover.js';
@@ -72,6 +73,45 @@ function validateCyclePassword(req, cycleId) {
 // friend-vs-friend IDOR). Shared/cycle-password auth carries no identity and is
 // permitted only in legacy mode as a migration window; in 'modern' mode a token
 // is required. validateCyclePassword still validates the password itself.
+// The Packeta parcel's contact off a submit body (PO 2026-12-13). Bounds mirror the
+// profile's (phone 32, e-mail 160 + `EMAIL_SHAPE`) and the form's `maxlength`s.
+const PARCEL_PHONE_MAX = 32;
+const PARCEL_EMAIL_MAX = 160;
+function parcelContact(rawPhone, rawEmail) {
+  const out = { phone: null, email: null };
+  if (rawPhone !== undefined && rawPhone !== null) {
+    if (typeof rawPhone !== 'string' || rawPhone.trim().length > PARCEL_PHONE_MAX) {
+      return { error: 'Neplatné telefónne číslo', field: 'packeta_phone' };
+    }
+    out.phone = rawPhone.trim() || null;
+  }
+  if (rawEmail !== undefined && rawEmail !== null) {
+    if (typeof rawEmail !== 'string') return { error: 'Neplatný e-mail', field: 'packeta_email' };
+    const email = rawEmail.trim();
+    if (email && (email.length > PARCEL_EMAIL_MAX || !EMAIL_SHAPE.test(email))) {
+      return { error: 'Neplatný e-mail', field: 'packeta_email' };
+    }
+    out.email = email || null;
+  }
+  return out;
+}
+
+// A parcel contact is the friend's PII. Under the legacy shared password ANYONE who
+// knows it can read any friend's order (the documented IDOR until `auth_mode` is
+// `modern`), so the two columns — and the profile contact used to pre-fill them —
+// are published only to a Bearer session, which is always the owner here.
+function withoutParcelContact(order) {
+  if (!order) return order;
+  const { packeta_phone, packeta_email, ...rest } = order;
+  return rest;
+}
+
+// The order row as THIS caller may see it — every friend-facing response that
+// returns the row goes through here, never around it.
+function orderFor(req, order) {
+  return validateFriendAuth(req).friendId != null ? order : withoutParcelContact(order);
+}
+
 function enforceOrderOwnership(req, friendId) {
   const auth = validateFriendAuth(req);
   if (auth.friendId != null) {
@@ -145,8 +185,9 @@ router.get('/cycle/:cycleId/friend/:friendId', (req, res) => {
     WHERE oi.order_id = ?
   `).all(order.id) : [];
 
+  const isOwnerSession = validateFriendAuth(req).friendId != null;
   res.json({
-    order: order || null,
+    order: orderFor(req, order) || null,
     items,
     // 18 §UC-PI-007 item 2 — the party's delivery target, for the own-order card's
     // pickup badge. TOP-LEVEL, never spliced into the `order` row (same reason as
@@ -161,7 +202,11 @@ router.get('/cycle/:cycleId/friend/:friendId', (req, res) => {
     // pickup lives in, and this route already holds the `orders` row, which is the
     // store that wins whenever it exists.
     pickup: order ? pickupOf(order) : null,
-    friend: { id: friend.id, name: friend.name, packeta_address: friend.packeta_address || null },
+    friend: {
+      id: friend.id, name: friend.name, packeta_address: friend.packeta_address || null,
+      // The profile's contact, to pre-fill the Packeta form — owner session only.
+      ...(isOwnerSession ? { phone: friend.phone || null, email: friend.email || null } : {}),
+    },
     cycle: validation.cycle,
     payment: friendOrderPayment(order),
     // What happened to lines of this order after it was placed (learnings 18):
@@ -332,7 +377,7 @@ router.put('/cycle/:cycleId/friend/:friendId', (req, res) => {
   `).all(order.id);
 
   res.json({
-    order: updatedOrder,
+    order: orderFor(req, updatedOrder),
     items: updatedItems,
     friend: { id: friend.id, name: friend.name },
     cycle,
@@ -395,6 +440,7 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
 
   // Handle pickup location / parcel delivery
   const { pickup_location_id, pickup_location_note, pickup_collector_id, use_parcel_delivery, packeta_address } = req.body || {};
+  const { packeta_phone, packeta_email } = req.body || {};
 
   if (use_parcel_delivery) {
     // Validate parcel is enabled for this cycle
@@ -414,12 +460,21 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
     // `delivery_fee` is a money column of its own, and `paymentTotal` on the client
     // is `total + delivery_fee` — so an unrounded cycle fee would seed the drift into
     // the QR of every parcel order in the cycle even with a correct total.
+    //
+    // The parcel's contact (PO 2026-12-13). Absent / null / blank ⇒ the column is
+    // left as it is (an older client, or a re-submit that does not touch it) — the
+    // FORM is what makes both required; a wrong shape is a 400 before any write.
+    const contact = parcelContact(packeta_phone, packeta_email);
+    if (contact.error) {
+      return res.status(400).json({ error: contact.error, field: contact.field });
+    }
     db.prepare(`
       UPDATE orders SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP,
         delivery_fee = ?, packeta_address = ?,
+        packeta_phone = COALESCE(?, packeta_phone), packeta_email = COALESCE(?, packeta_email),
         pickup_location_id = NULL, pickup_location_note = NULL, pickup_collector_id = NULL
       WHERE id = ?
-    `).run(roundMoney(cycle.parcel_fee || 0), packeta_address.trim(), order.id);
+    `).run(roundMoney(cycle.parcel_fee || 0), packeta_address.trim(), contact.phone, contact.email, order.id);
   } else if (pickup_collector_id !== undefined && pickup_collector_id !== null) {
     // „Prevezme to za mňa …" (PO 2026-12-12, learnings 06 §collectors) — the friend
     // names a PERSON instead of a place. Presence is tested on the RAW value (the
@@ -505,7 +560,7 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
   `).all(order.id);
 
   res.json({
-    order: updatedOrder,
+    order: orderFor(req, updatedOrder),
     items,
     friend: { id: friend.id, name: friend.name },
     cycle,
@@ -561,7 +616,7 @@ router.patch('/cycle/:cycleId/friend/:friendId/urgent', (req, res) => {
   `).run(urgent ? 1 : 0, order.id);
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
-  res.json({ order: updated });
+  res.json({ order: orderFor(req, updated) });
 });
 
 // Admin: Mark order as paid/unpaid (creates payment transaction)
