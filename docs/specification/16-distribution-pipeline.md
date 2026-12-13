@@ -128,7 +128,7 @@ never writes; `helpers/pickup.js` remains the sole writer of `pickup_location_*`
 | type | rule (evaluated in this order) | `target_key` | `target_label` | `target_detail` | `phone` |
 |---|---|---|---|---|---|
 | `packeta` | `packeta_address` is a non-empty string after `trim()` | `packeta` | „Packeta“ | the address as stored | friend: `friends.phone` (module 11 „Mobil“); guest: `guest_phone` |
-| `pickup` | else `pickup_location_id` is a positive integer | `loc<id>` | `pickup_locations.name` looked up **without** `active = 1` (a soft-deleted place must still name itself — `helpers/pickup.js` `pickupOf()` rule) | `pickup_locations.address` or `null` | `null` |
+| `pickup` | else `pickup_location_id` is a positive integer — or, failing that, `pickup_collector_id` (PO 2026-12-12: a bag a PERSON takes over, whose bundle has no place yet, is filed under that person's own row; learnings 06 §collectors) | `loc<id>` | `pickup_locations.name` looked up **without** `active = 1` (a soft-deleted place must still name itself — `helpers/pickup.js` `pickupOf()` rule) | `pickup_locations.address` or `null` | `null` |
 | `in_person` | else (with or without `pickup_location_note`) | `in_person` | „Osobne“ | `pickup_location_note` or `null` | `null` |
 | `via_host` | a **guest** party whose own `packeta_address` is empty | inherits `host.target_key` | inherits `host.target_label` | `cez {host_name}` | `guest_phone` (its own — the notification recipient) |
 

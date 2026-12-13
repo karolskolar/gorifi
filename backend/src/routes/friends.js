@@ -1025,9 +1025,11 @@ router.get('/cycles', (req, res) => {
       const order = db.prepare(`
         SELECT o.id, o.status, o.total, o.delivery_fee, o.packeta_address,
                o.paid, o.handed_over_at,
-               o.pickup_location_id, o.pickup_location_note, pl.name as pickup_location_name
+               o.pickup_location_id, o.pickup_location_note, pl.name as pickup_location_name,
+               pc.name as pickup_collector_name
         FROM orders o
         LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+        LEFT JOIN pickup_locations pc ON pc.id = o.pickup_collector_id
         WHERE o.cycle_id = ? AND o.friend_id = ? AND o.status = 'submitted'
       `).get(cycle.id, friendId);
 
@@ -1068,7 +1070,9 @@ router.get('/cycles', (req, res) => {
           WHERE oi.order_id = ?
         `).get(order.id);
         orderItemCount = itemCountResult.itemCount;
-        orderPickupName = order.pickup_location_name || order.pickup_location_note || null;
+        // The friend's own answer first: whoever takes the bag over for them (PO
+        // 2026-12-12) is what THEY chose — the bundle's place is the admin's logistics.
+        orderPickupName = order.pickup_collector_name || order.pickup_location_name || order.pickup_location_note || null;
         orderPacketa = !!order.packeta_address;
         orderPaid = !!order.paid;
         orderHandedOver = order.handed_over_at != null;

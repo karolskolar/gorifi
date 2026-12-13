@@ -13,7 +13,7 @@ import { enqueueForHandOver, cancelForUnHandOver, queuedCount } from '../helpers
 import { markCycleReady } from '../helpers/cycle-stage.js';
 import { friendOrderVariableSymbol, guestOrderVariableSymbol } from '../helpers/payment.js';
 import { bindValue } from '../helpers/bind-value.js';
-import { pickupTargetFor, activeLocation, applyPickup, readPickup, pickupOf, linkPickupsByHost } from '../helpers/pickup.js';
+import { pickupTargetFor, activeLocation, activeCollector, collectorPlace, propagateOwnPlace, applyPickup, readPickup, pickupOf, linkPickupsByHost } from '../helpers/pickup.js';
 
 const router = Router();
 
@@ -390,7 +390,7 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
   }
 
   // Handle pickup location / parcel delivery
-  const { pickup_location_id, pickup_location_note, use_parcel_delivery, packeta_address } = req.body || {};
+  const { pickup_location_id, pickup_location_note, pickup_collector_id, use_parcel_delivery, packeta_address } = req.body || {};
 
   if (use_parcel_delivery) {
     // Validate parcel is enabled for this cycle
@@ -413,9 +413,25 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
     db.prepare(`
       UPDATE orders SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP,
         delivery_fee = ?, packeta_address = ?,
-        pickup_location_id = NULL, pickup_location_note = NULL
+        pickup_location_id = NULL, pickup_location_note = NULL, pickup_collector_id = NULL
       WHERE id = ?
     `).run(roundMoney(cycle.parcel_fee || 0), packeta_address.trim(), order.id);
+  } else if (pickup_collector_id !== undefined && pickup_collector_id !== null) {
+    // „Prevezme to za mňa …" (PO 2026-12-12, learnings 06 §collectors) — the friend
+    // names a PERSON instead of a place. Presence is tested on the RAW value (the
+    // FUP-T15 rule), so an unbindable id is refused here, never treated as absent.
+    const collector = activeCollector(pickup_collector_id);
+    if (!collector) {
+      return res.status(400).json({ error: 'Vybraná osoba neexistuje alebo nie je aktívna' });
+    }
+    // The place is the collector's bundle's — inherited now if it is already known,
+    // NULL otherwise (it arrives when the collector submits, or the admin assigns it).
+    db.prepare(`
+      UPDATE orders SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP,
+        pickup_collector_id = ?, pickup_location_id = ?, pickup_location_note = NULL,
+        delivery_fee = 0, packeta_address = NULL
+      WHERE id = ?
+    `).run(collector.id, collectorPlace(cycle.id, collector.id), order.id);
   } else {
     // Standard pickup — clear parcel fields
     //
@@ -433,7 +449,9 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
       // a comment: FUP-T25's acceptance is a grep that must return exactly one hit.)
       //
       // It was never a defect — both copies agreed — but this route and that PATCH
-      // are the ONLY writers of `pickup_location_id`, and FUP-T23's claim that "no
+      // are the ONLY writers of `pickup_location_id` (⚠ since PO 2026-12-12 the
+      // helper also fans a collector's place out to its bundle — still values that
+      // came through this same gate, learnings 06 §collectors), and FUP-T23's claim that "no
       // sequence of API calls can leave a party pointing at a row that does not
       // exist" rests on BOTH of them refusing a non-active point. With two copies, a
       // mutation in the helper reddened only one of them; with one home it reddens
@@ -456,7 +474,7 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
 
     db.prepare(`
       UPDATE orders SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP,
-        pickup_location_id = ?, pickup_location_note = ?,
+        pickup_location_id = ?, pickup_location_note = ?, pickup_collector_id = NULL,
         delivery_fee = 0, packeta_address = NULL
       WHERE id = ?
     `).run(
@@ -469,6 +487,9 @@ router.post('/cycle/:cycleId/friend/:friendId/submit', (req, res) => {
       pickupLocationId ? null : (bindValue(pickup_location_note) || null),
       order.id
     );
+    // A friend who IS a collector just named their place ⇒ everyone who chose them
+    // follows (`helpers/pickup.js`, the one home of that rule).
+    if (pickupLocationId) propagateOwnPlace(cycle.id, order.friend_id, pickupLocationId);
   }
 
   const updatedOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
@@ -983,7 +1004,44 @@ router.patch('/cycle/:cycleId/friend/:friendId/pickup', requireAdmin, (req, res)
     return res.status(404).json({ error: 'Pre tohto priateľa nie je v tomto cykle čo upraviť' });
   }
 
-  const { pickup_location_id, pickup_location_note } = req.body || {};
+  const { pickup_location_id, pickup_location_note, pickup_collector_id } = req.body || {};
+
+  // ⚠ THE COLLECTOR KEY (PO 2026-12-12, learnings 06 §collectors). Three shapes:
+  //   { pickup_collector_id: <id> }             a PERSON takes the bag over — alone,
+  //                                             never beside a place or a note;
+  //   { pickup_location_id }                    unchanged for a party without a
+  //                                             collector; on a party WITH one it
+  //                                             assigns the place to the whole bundle;
+  //   { pickup_collector_id: null, pickup_location_id }
+  //                                             takes the party OUT of the bundle.
+  // A bare `{ pickup_collector_id: null }` names no pickup and falls into the
+  // one-of-two 400 below, like `{}`.
+  const wantsCollector = pickup_collector_id !== undefined && pickup_collector_id !== null;
+  if (wantsCollector) {
+    const alsoPlace = (pickup_location_id !== undefined && pickup_location_id !== null)
+      || (pickup_location_note !== undefined && pickup_location_note !== null);
+    if (alsoPlace) {
+      return res.status(400).json({
+        error: 'Zadajte buď osobu, alebo miesto vyzdvihnutia, alebo poznámku',
+        field: 'pickup_collector_id'
+      });
+    }
+    const collector = activeCollector(pickup_collector_id);
+    if (!collector) {
+      return res.status(400).json({
+        error: 'Vybraná osoba neexistuje alebo nie je aktívna',
+        field: 'pickup_collector_id'
+      });
+    }
+    const effects = applyPickup(target, { collectorId: collector.id });
+    return res.json({
+      friend_id: Number(friendId),
+      cycle_id: Number(cycleId),
+      stored_on: target.kind,
+      ...readPickup(cycleId, friendId),
+      ...effects,
+    });
+  }
 
   // EXPLICIT INTENT, exactly one of the two (the `items: []` rule from GSO-T4 in its
   // non-destructive form). `{}`, both, or neither is a 400 that writes nothing — a
@@ -1013,7 +1071,9 @@ router.patch('/cycle/:cycleId/friend/:friendId/pickup', requireAdmin, (req, res)
     }
     // The row's own integer id, never the bound request value: it can then not land
     // in the column as the text `'3'`.
-    value = { locationId: location.id };
+    // An explicit `pickup_collector_id: null` beside the place = „no collector any
+    // more"; without it a party that has a collector keeps them (bundle assignment).
+    value = { locationId: location.id, leaveCollector: pickup_collector_id === null };
   } else {
     // The "Iné" case — free text, so it gets the module 11 treatment: a type gate
     // folded into the required rule, plus a server bound the frontend mirrors as
@@ -1057,10 +1117,11 @@ router.get('/cycle/:cycleId', requireAdmin, (req, res) => {
 
   // Get existing orders for this cycle
   const existingOrders = db.prepare(`
-    SELECT o.*, f.name as friend_name, pl.name as pickup_location_name
+    SELECT o.*, f.name as friend_name, pl.name as pickup_location_name, pc.name as pickup_collector_name
     FROM orders o
     JOIN friends f ON f.id = o.friend_id
     LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    LEFT JOIN pickup_locations pc ON pc.id = o.pickup_collector_id
     WHERE o.cycle_id = ?
   `).all(cycleId);
 
@@ -1210,6 +1271,8 @@ router.get('/cycle/:cycleId', requireAdmin, (req, res) => {
     order.pickup_location_id = pickup ? pickup.pickup_location_id : null;
     order.pickup_location_note = pickup ? pickup.pickup_location_note : null;
     order.pickup_location_name = pickup ? pickup.pickup_location_name : null;
+    order.pickup_collector_id = pickup ? pickup.pickup_collector_id : null;
+    order.pickup_collector_name = pickup ? pickup.pickup_collector_name : null;
   }
 
   // 15 §UC-PL-003 item 6 — the symbol the admin matches a bank statement line by,

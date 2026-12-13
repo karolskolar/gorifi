@@ -647,6 +647,14 @@ border `2px solid rgba(10,10,10,0.12)`, padding-top 12): one RadioRow per locati
 **"Iné"** (`selectedPickupLocationId = null`); when Iné is selected, an `.inp` input
 `placeholder="Poznámka (voliteľné)"` bound to `pickupLocationNote`.
 
+> **Extended 2026-12-12 (PO, learnings 06 §collectors).** A feed row is a PLACE or a PERSON
+> (`kind`). When the feed holds at least one person the section renders two headings —
+> **"Odberné miesto"** (places) and **"Prevzatie od priateľa"** (people) — before the
+> trailing "Iné"; with no person it is the list above, unchanged. One radio model for both
+> kinds; a picked person is submitted as `pickup_collector_id`, and an order that has one
+> re-opens with that person selected (before `pickup_location_id`, which then holds the
+> place of that person's bundle).
+
 Packeta section (when `deliveryMethod === 'packeta'`; same top border): `.field-lbl`
 **"Adresa výdajného miesta *"** + `.inp` bound to `packetaAddress`,
 `placeholder="napr. Z-BOX Hlavná 15, Bratislava"`; below it a label row with

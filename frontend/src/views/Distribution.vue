@@ -217,6 +217,8 @@ async function onPickupUpdated(friend, updated) {
   friend.pickup_location_id = updated.pickup_location_id
   friend.pickup_location_note = updated.pickup_location_note
   friend.pickup_location_name = updated.pickup_location_name
+  friend.pickup_collector_id = updated.pickup_collector_id
+  friend.pickup_collector_name = updated.pickup_collector_name
   // Same reason as the orders tab: otherwise the row keeps printing the 📦 address
   // and the red badge for a parcel the server just cleared.
   if (updated.cleared_parcel) {
@@ -549,6 +551,14 @@ function sortedByName(parties) {
   return [...parties].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
 }
 
+// Inside a delivery group a collector's BUNDLE stays together (PO 2026-12-12): the
+// parties who collect for themselves first, by name exactly as before, then each
+// collector's parties side by side — that is the pile the admin hands to one person.
+function sortedByBundle(parties) {
+  return sortedByName(parties).sort((a, b) =>
+    String(a.pickup_collector_name || '').localeCompare(String(b.pickup_collector_name || '')))
+}
+
 // ⚠ THE FILTER APPLIES TO PARTIES — host rows. A nested `via_host` guest is never
 // filtered independently of its host: it travels inside the host's bag, so hiding
 // it alone would describe a bag that does not exist.
@@ -591,7 +601,7 @@ const groups = computed(() => {
       // key and loses only its name — the bag is real and must not vanish.
       title: meta ? meta.title : (entry.target_label || 'Neznáme miesto'),
       sub: meta ? meta.sub : (location?.address || ''),
-      parties: sortedByName(parties.filter((party) => party.delivery?.target_key === entry.target_key)),
+      parties: sortedByBundle(parties.filter((party) => party.delivery?.target_key === entry.target_key)),
     }
   }).filter((group) => keepGroup(group))
 
@@ -1723,6 +1733,8 @@ async function confirmHandover() {
                     :location-id="friend.pickup_location_id"
                     :location-name="friend.pickup_location_name || ''"
                     :note="friend.pickup_location_note || ''"
+                    :collector-id="friend.pickup_collector_id"
+                    :collector-name="friend.pickup_collector_name || ''"
                     :packeta-address="friend.packeta_address || ''"
                     :delivery-fee="friend.delivery_fee || 0"
                     @updated="onPickupUpdated(friend, $event)"
@@ -1740,6 +1752,17 @@ async function confirmHandover() {
                     :delivery-fee="friend.delivery_fee || 0"
                     @updated="onGuestDeliveryUpdated(friend, $event)"
                   />
+                  <!-- WHO takes the bag over (PO 2026-12-12) — print-only like the
+                       place badge beside it, and for the same reason: on screen the
+                       picker's first pill already says the name. -->
+                  <Badge
+                    v-if="friend.pickup_collector_name"
+                    variant="outline"
+                    :data-testid="`dist-collector-badge-${friend.id}`"
+                    class="border-violet-400 text-violet-700 bg-violet-50 hidden print:inline-flex"
+                  >
+                    odovzdať: {{ friend.pickup_collector_name }}
+                  </Badge>
                   <Badge
                     v-if="friend.pickup_location_name || friend.pickup_location_note"
                     variant="outline"

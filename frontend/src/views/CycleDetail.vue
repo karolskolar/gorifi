@@ -486,10 +486,19 @@ function onPickupUpdated(order, updated) {
   order.pickup_location_id = updated.pickup_location_id
   order.pickup_location_note = updated.pickup_location_note
   order.pickup_location_name = updated.pickup_location_name
+  order.pickup_collector_id = updated.pickup_collector_id
+  order.pickup_collector_name = updated.pickup_collector_name
   if (updated.cleared_parcel) {
     order.packeta_address = null
     order.delivery_fee = 0
   }
+  // A collector's bundle has ONE place (PO 2026-12-12): the server wrote it to every
+  // party of the bundle — and, when this party is itself a collector, to everyone who
+  // named them. `bundle_updated` is the server saying OTHER rows moved; which ones is
+  // its knowledge (the person ↔ friend link is admin data this table does not hold),
+  // so the rows are re-read rather than guessed at. The row above is already patched,
+  // so nothing flickers.
+  if (updated.bundle_updated > 0) reloadOrders().catch((e) => { error.value = e.message })
   // ⚠ PATCH IN PLACE, THEN RE-FETCH THE PLAN (DP-T6's rule, DP-T8's consumer). The
   // row above is local knowledge; the header's plan line is the SERVER's grouping,
   // and moving a party between Packeta / a pickup point / in person changes it. It
@@ -2708,6 +2717,8 @@ function getStatusVariant(status) {
                           :location-id="order.pickup_location_id"
                           :location-name="order.pickup_location_name || ''"
                           :note="order.pickup_location_note || ''"
+                          :collector-id="order.pickup_collector_id"
+                          :collector-name="order.pickup_collector_name || ''"
                           :packeta-address="order.packeta_address || ''"
                           :delivery-fee="order.delivery_fee || 0"
                           @updated="onPickupUpdated(order, $event)"

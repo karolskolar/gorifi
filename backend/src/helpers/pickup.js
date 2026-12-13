@@ -27,6 +27,26 @@ import { repriceCharge } from './packing.js';
 // screen then reading back its own half. `pickupTargetFor()` answers "does an
 // `orders` row exist", which is a fact about the database and not about the caller.
 //
+// ⚠ PLACE vs PERSON (PO 2026-12-12, learnings 06 §collectors). A `pickup_locations`
+// row is a PLACE (`kind = 'place'`, „Neškôlka") or a PERSON who takes other friends'
+// bags over (`kind = 'person'`, „Janči"). A party's pickup therefore has THREE
+// columns, on both stores:
+//
+//   pickup_collector_id   WHO takes the bag over (a person row) — NULL when the
+//                         party collects it themselves;
+//   pickup_location_id    the PLACE the bag goes to — the party's own choice, or,
+//                         with a collector, the place of the collector's whole
+//                         BUNDLE (inherited from the collector's own order, or
+//                         assigned by the admin; NULL while nobody has said);
+//   pickup_location_note  the free-text „Iné" — never beside a collector.
+//
+// ⚠ A BUNDLE HAS ONE PLACE. Every write of a bundle's place goes to ALL the rows of
+// that (cycle, collector) at once — the collector carries the bags to one spot, so a
+// bundle split over two places would be a packing sheet that cannot be true. The
+// place is MATERIALISED on each row (not resolved at read time) so that every reader
+// of `pickup_location_id` — the board, the labels, the WhatsApp segments — keeps
+// reading one column and none of them can disagree about where a bag is.
+//
 // ⚠ NOTHING HERE TOUCHES MONEY except the two Packeta clearances below — the friend
 // one in `applyPickup` and the guest one in `applyGuestDelivery` (GP-T5) — which are
 // explicitly asked for and provably ledger-neutral.
@@ -80,8 +100,11 @@ export function pickupLocationInUse(rawId) {
 
   const row = db.prepare(`
     SELECT (SELECT COUNT(*) FROM orders             WHERE pickup_location_id = ?)
-         + (SELECT COUNT(*) FROM guest_order_links  WHERE pickup_location_id = ?) AS count
-  `).get(id, id);
+         + (SELECT COUNT(*) FROM guest_order_links  WHERE pickup_location_id = ?)
+         -- A PERSON row is referenced through the collector column (PO 2026-12-12).
+         + (SELECT COUNT(*) FROM orders             WHERE pickup_collector_id = ?)
+         + (SELECT COUNT(*) FROM guest_order_links  WHERE pickup_collector_id = ?) AS count
+  `).get(id, id, id, id);
 
   return (row?.count || 0) > 0;
 }
@@ -93,61 +116,215 @@ export function activeLocation(rawId) {
   // own 400 rather than being silently treated as absent.
   const id = bindValue(rawId);
   if (id === undefined) return null;
-  return db.prepare('SELECT * FROM pickup_locations WHERE id = ? AND active = 1').get(id) || null;
+  // ⚠ A PLACE only (PO 2026-12-12): a person row is chosen through
+  // `activeCollector()` and stored in its own column, so a stale client that still
+  // sends a person's id as a location is refused by the caller's own 400.
+  return db.prepare("SELECT * FROM pickup_locations WHERE id = ? AND active = 1 AND COALESCE(kind, 'place') = 'place'").get(id) || null;
 }
 
 /**
- * Write one of the two pickup columns on the resolved target, clearing the other.
- * `value` is `{ locationId }` or `{ note }` — the route has already established that
- * exactly one of them was asked for.
- *
- * Returns `{ cleared_parcel, parcel_fee_removed }` so the route can report what else
- * had to change.
+ * An active PERSON row (a collector) by id, or null — including for an unbindable
+ * id. The collector twin of `activeLocation()`: the same narrow „is it choosable?"
+ * question, failing to `null` so the caller's own 400 answers.
  */
-export function applyPickup(target, value) {
-  const setLocation = Object.prototype.hasOwnProperty.call(value, 'locationId');
-  const locationId = setLocation ? value.locationId : null;
-  const note = setLocation ? null : value.note;
+export function activeCollector(rawId) {
+  const id = bindValue(rawId);
+  if (id === undefined) return null;
+  return db.prepare("SELECT * FROM pickup_locations WHERE kind = 'person' AND active = 1 AND id = ?").get(id) || null;
+}
 
-  if (target.kind === 'guest_link') {
-    db.prepare('UPDATE guest_order_links SET pickup_location_id = ?, pickup_location_note = ? WHERE id = ?')
-      .run(locationId, note, target.row.id);
-    return { cleared_parcel: false, parcel_fee_removed: 0 };
+/**
+ * The place a collector's bundle goes to in one cycle, or null while nobody has
+ * said. Two sources, in this order:
+ *
+ *   1. the collector's OWN pickup — the party of the friend the person row is linked
+ *      to (`pickup_locations.friend_id`), read through `pickupTargetFor()` like every
+ *      other party's. „Ak si Janči vykliká Domček, zdedia ho aj objednávky, ktoré si
+ *      vybrali jeho" (PO 2026-12-12);
+ *   2. a place already assigned to the bundle (the admin set it on a follower) — so
+ *      a friend who joins the bundle later lands where the rest of it already is.
+ */
+export function collectorPlace(cycleId, collectorId) {
+  const person = db.prepare("SELECT friend_id FROM pickup_locations WHERE id = ? AND kind = 'person'").get(collectorId);
+  if (!person) return null;
+
+  if (person.friend_id) {
+    const own = pickupTargetFor(cycleId, person.friend_id);
+    if (own && own.row.pickup_location_id) return own.row.pickup_location_id;
   }
 
-  const order = target.row;
+  const assigned = db.prepare(`
+    SELECT pickup_location_id FROM orders
+     WHERE cycle_id = ? AND pickup_collector_id = ? AND pickup_location_id IS NOT NULL
+     UNION ALL
+    SELECT pickup_location_id FROM guest_order_links
+     WHERE cycle_id = ? AND pickup_collector_id = ? AND pickup_location_id IS NOT NULL
+     LIMIT 1
+  `).get(cycleId, collectorId, cycleId, collectorId);
+  return assigned ? assigned.pickup_location_id : null;
+}
 
-  // ⚠ SWITCHING A PACKETA ORDER TO PERSONAL PICKUP (PO decision, 2026-09-03, an
-  // explicit reversal of 2026-09-02's refusal — "chcem, aby … za každých okolností").
-  //
-  // `packeta_address` and the pickup columns are mutually exclusive by construction
-  // (the submit route clears one when it writes the other), so an order left with a
-  // parcel fee and no parcel address would claim a delivery charge for a delivery
-  // nobody makes. Both parcel fields are therefore cleared with the switch.
-  //
-  // ~~⚠ AND IT IS LEDGER-NEUTRAL … Both legs use `total` ALONE; `delivery_fee` has
-  // never entered `transactions` at all.~~ SUPERSEDED (PO 2026-10-01): both ledger
-  // legs now post goods + fee (`helpers/packing.js orderLedgerAmount()`), so zeroing
-  // the fee is a ledger event on a PACKED order: `repriceCharge()` posts the fee back
-  // (one `charge` row, „Packeta zrušená") and the debt is goods-only again. The PAID
-  // leg is left as posted — the friend did transfer the fee, so their balance now
-  // shows it as a credit: the refund the admin owes, which is exactly why the
-  // frontend still puts this case behind an inline confirm that names the amount.
-  // An unpacked order (paid or not) needs no row: nothing was charged yet.
-  const clearedParcel = !!order.packeta_address || (order.delivery_fee || 0) > 0;
-  const feeRemoved = clearedParcel ? (order.delivery_fee || 0) : 0;
+// Write ONE place onto every row of a (cycle, collector) bundle, in both stores.
+// `onlyEmpty` fills the rows that have no place yet and leaves an assigned one alone.
+function setBundlePlace(cycleId, collectorId, locationId, { onlyEmpty = false } = {}) {
+  const guard = onlyEmpty ? ' AND pickup_location_id IS NULL' : '';
+  const a = db.prepare(`UPDATE orders SET pickup_location_id = ? WHERE cycle_id = ? AND pickup_collector_id = ?${guard}`)
+    .run(locationId, cycleId, collectorId);
+  const b = db.prepare(`UPDATE guest_order_links SET pickup_location_id = ? WHERE cycle_id = ? AND pickup_collector_id = ?${guard}`)
+    .run(locationId, cycleId, collectorId);
+  return (a.changes || 0) + (b.changes || 0);
+}
+
+/**
+ * A friend just chose (or was given) a PLACE for their own pickup. If that friend is
+ * a collector — a person row is linked to them — everyone who named them follows.
+ * Called by BOTH writers of a party's place (`POST …/submit` and `applyPickup`).
+ * Returns the number of follower rows written.
+ */
+export function propagateOwnPlace(cycleId, friendId, locationId) {
+  if (!locationId) return 0;
+  const persons = db.prepare("SELECT id FROM pickup_locations WHERE kind = 'person' AND friend_id = ?").all(friendId);
+  let changed = 0;
+  for (const person of persons) changed += setBundlePlace(cycleId, person.id, locationId);
+  return changed;
+}
+
+/**
+ * Fill the still-empty places of a collector's bundles from `collectorPlace()`, in
+ * every round that is not finished. Run when a row BECOMES a person or its friend
+ * link changes — the two moments at which an inheritance source can appear without
+ * any party writing a pickup. ⚠ `completed` rounds are left exactly as they were:
+ * re-filing a handed-out round under another place would move history.
+ */
+export function syncCollector(collectorId) {
+  const cycles = db.prepare("SELECT id FROM order_cycles WHERE status IN ('open', 'locked')").all();
+  let changed = 0;
+  for (const cycle of cycles) {
+    const place = collectorPlace(cycle.id, collectorId);
+    if (place) changed += setBundlePlace(cycle.id, collectorId, place, { onlyEmpty: true });
+  }
+  return changed;
+}
+
+/**
+ * Re-classify a pickup row as a PLACE or a PERSON, moving every party that points at
+ * it into the column its new kind is stored in. One transaction.
+ *
+ * → 'person': a party that had it as their place now has it as their COLLECTOR, with
+ *   no place yet. ⚠ That changes nothing on any screen by itself: `delivery.js` files
+ *   a collector-borne bag with no place under the collector's own row (`loc<id>`,
+ *   named after the person) — the group it was in a moment ago. Open/locked rounds
+ *   then inherit a place where one is known (`syncCollector`).
+ * → 'place': the exact inverse — followers get the row back as their place, and the
+ *   friend link (meaningless on a place) is cleared.
+ */
+export function convertLocationKind(locationId, kind) {
+  db.transaction(() => {
+    if (kind === 'person') {
+      for (const table of ['orders', 'guest_order_links']) {
+        db.prepare(`UPDATE ${table} SET pickup_collector_id = ?, pickup_location_id = NULL WHERE pickup_location_id = ? AND pickup_collector_id IS NULL`)
+          .run(locationId, locationId);
+        // A bundle of ANOTHER collector that was parked at this row: it is no longer
+        // a place, so that bundle has none again.
+        db.prepare(`UPDATE ${table} SET pickup_location_id = NULL WHERE pickup_location_id = ?`).run(locationId);
+      }
+      db.prepare("UPDATE pickup_locations SET kind = 'person' WHERE id = ?").run(locationId);
+      syncCollector(locationId);
+    } else {
+      for (const table of ['orders', 'guest_order_links']) {
+        db.prepare(`UPDATE ${table} SET pickup_location_id = ?, pickup_collector_id = NULL WHERE pickup_collector_id = ?`)
+          .run(locationId, locationId);
+      }
+      db.prepare("UPDATE pickup_locations SET kind = 'place', friend_id = NULL WHERE id = ?").run(locationId);
+    }
+  })();
+}
+
+/**
+ * Write a party's pickup on the resolved target. `value` is exactly one of
+ *
+ *   { locationId }                 a PLACE. On a party WITH a collector this assigns
+ *                                  the place to the collector's whole bundle and the
+ *                                  collector stays (see the header: a bundle has one
+ *                                  place) — unless `leaveCollector` is set, which
+ *                                  takes THIS party out of the bundle;
+ *   { note }                       the free-text „Iné" — clears place and collector;
+ *   { collectorId }                a PERSON takes the bag over. The place becomes the
+ *                                  bundle's (`collectorPlace()`), NULL while unknown.
+ *
+ * The route has already established which one was asked for and validated it.
+ *
+ * Returns `{ cleared_parcel, parcel_fee_removed, bundle_updated }` so the route can
+ * report what else had to change — `bundle_updated` counts OTHER parties' rows that
+ * followed (the caller's screen must refresh them).
+ */
+export function applyPickup(target, value) {
+  const has = (key) => Object.prototype.hasOwnProperty.call(value, key);
+  const row = target.row;
+  const cycleId = row.cycle_id;
+  const friendId = target.kind === 'guest_link' ? row.host_friend_id : row.friend_id;
+
+  let locationId = null;
+  let note = null;
+  let collectorId = null;
+  if (has('collectorId')) {
+    collectorId = value.collectorId;
+    locationId = collectorPlace(cycleId, collectorId);
+  } else if (has('locationId')) {
+    locationId = value.locationId;
+    collectorId = value.leaveCollector ? null : (row.pickup_collector_id || null);
+  } else {
+    note = value.note;
+  }
+
+  let effects = { cleared_parcel: false, parcel_fee_removed: 0 };
+  let bundleUpdated = 0;
 
   db.transaction(() => {
-    db.prepare(`
-      UPDATE orders
-         SET pickup_location_id = ?, pickup_location_note = ?,
-             packeta_address = NULL, delivery_fee = 0
-       WHERE id = ?
-    `).run(locationId, note, order.id);
-    if (clearedParcel) repriceCharge(order.id);
+    if (target.kind === 'guest_link') {
+      db.prepare('UPDATE guest_order_links SET pickup_location_id = ?, pickup_location_note = ?, pickup_collector_id = ? WHERE id = ?')
+        .run(locationId, note, collectorId, row.id);
+    } else {
+      // ⚠ SWITCHING A PACKETA ORDER TO PERSONAL PICKUP (PO decision, 2026-09-03, an
+      // explicit reversal of 2026-09-02's refusal — "chcem, aby … za každých okolností").
+      //
+      // `packeta_address` and the pickup columns are mutually exclusive by construction
+      // (the submit route clears one when it writes the other), so an order left with a
+      // parcel fee and no parcel address would claim a delivery charge for a delivery
+      // nobody makes. Both parcel fields are therefore cleared with the switch.
+      //
+      // ~~⚠ AND IT IS LEDGER-NEUTRAL … Both legs use `total` ALONE; `delivery_fee` has
+      // never entered `transactions` at all.~~ SUPERSEDED (PO 2026-10-01): both ledger
+      // legs now post goods + fee (`helpers/packing.js orderLedgerAmount()`), so zeroing
+      // the fee is a ledger event on a PACKED order: `repriceCharge()` posts the fee back
+      // (one `charge` row, „Packeta zrušená") and the debt is goods-only again. The PAID
+      // leg is left as posted — the friend did transfer the fee, so their balance now
+      // shows it as a credit: the refund the admin owes, which is exactly why the
+      // frontend still puts this case behind an inline confirm that names the amount.
+      // An unpacked order (paid or not) needs no row: nothing was charged yet.
+      const clearedParcel = !!row.packeta_address || (row.delivery_fee || 0) > 0;
+      effects = { cleared_parcel: clearedParcel, parcel_fee_removed: clearedParcel ? (row.delivery_fee || 0) : 0 };
+
+      db.prepare(`
+        UPDATE orders
+           SET pickup_location_id = ?, pickup_location_note = ?, pickup_collector_id = ?,
+               packeta_address = NULL, delivery_fee = 0
+         WHERE id = ?
+      `).run(locationId, note, collectorId, row.id);
+      if (clearedParcel) repriceCharge(row.id);
+    }
+
+    if (has('locationId')) {
+      // The party stays in a bundle ⇒ the place is the bundle's, for everyone in it.
+      // (`- 1`: the party's own row, written a moment ago, is a member too — and
+      // `bundle_updated` counts the OTHER rows.)
+      if (collectorId) bundleUpdated += Math.max(0, setBundlePlace(cycleId, collectorId, locationId) - 1);
+      // The party IS a collector ⇒ everyone who named them follows.
+      bundleUpdated += propagateOwnPlace(cycleId, friendId, locationId);
+    }
   })();
 
-  return { cleared_parcel: clearedParcel, parcel_fee_removed: feeRemoved };
+  return { ...effects, bundle_updated: bundleUpdated };
 }
 
 /**
@@ -194,7 +371,12 @@ export function applyGuestDelivery(guestOrder, value) {
  */
 export function readPickup(cycleId, friendId) {
   const target = pickupTargetFor(cycleId, friendId);
-  if (!target) return { pickup_location_id: null, pickup_location_note: null, pickup_location_name: null };
+  if (!target) {
+    return {
+      pickup_location_id: null, pickup_location_note: null, pickup_location_name: null,
+      pickup_collector_id: null, pickup_collector_name: null,
+    };
+  }
   return pickupOf(target.row);
 }
 
@@ -203,6 +385,10 @@ export function pickupOf(row) {
   const id = row.pickup_location_id || null;
   const location = id
     ? db.prepare('SELECT name FROM pickup_locations WHERE id = ?').get(id)
+    : null;
+  const collectorId = row.pickup_collector_id || null;
+  const collector = collectorId
+    ? db.prepare('SELECT name FROM pickup_locations WHERE id = ?').get(collectorId)
     : null;
   return {
     pickup_location_id: id,
@@ -219,6 +405,10 @@ export function pickupOf(row) {
     // TOGETHER: drop the rule in one place only and the board's group title
     // disagrees with this badge for the same party.
     pickup_location_name: location ? location.name : null,
+    // WHO takes the bag over (PO 2026-12-12) — a person row, named by the same
+    // no-`active`-filter rule as the place above, and for the same reason.
+    pickup_collector_id: collectorId,
+    pickup_collector_name: collector ? collector.name : null,
   };
 }
 
@@ -228,9 +418,11 @@ export function pickupOf(row) {
  */
 export function linkPickupsByHost(cycleId) {
   const rows = db.prepare(`
-    SELECT gl.host_friend_id, gl.pickup_location_id, gl.pickup_location_note, pl.name as pickup_location_name
+    SELECT gl.host_friend_id, gl.pickup_location_id, gl.pickup_location_note, pl.name as pickup_location_name,
+           gl.pickup_collector_id, pc.name as pickup_collector_name
       FROM guest_order_links gl
       LEFT JOIN pickup_locations pl ON pl.id = gl.pickup_location_id
+      LEFT JOIN pickup_locations pc ON pc.id = gl.pickup_collector_id
      WHERE gl.cycle_id = ?
   `).all(cycleId);
 
@@ -240,6 +432,8 @@ export function linkPickupsByHost(cycleId) {
       pickup_location_id: row.pickup_location_id || null,
       pickup_location_note: row.pickup_location_note || null,
       pickup_location_name: row.pickup_location_name || null,
+      pickup_collector_id: row.pickup_collector_id || null,
+      pickup_collector_name: row.pickup_collector_name || null,
     });
   }
   return map;

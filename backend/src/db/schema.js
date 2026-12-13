@@ -521,6 +521,20 @@ function initDb() {
     db.run('ALTER TABLE pickup_locations ADD COLUMN for_bakery INTEGER DEFAULT 1');
   } catch (e) {}
 
+  // Migration (PO 2026-12-12): a pickup row is either a PLACE („Neškôlka") or a PERSON
+  // who collects other friends' bags („Janči"). Until now both lived in this list
+  // undistinguished. `kind` separates them; `friend_id` optionally links a person row
+  // to the friend it is, so that friend's own choice of place is inherited by the
+  // orders that named them (`helpers/pickup.js`, learnings 06 §collectors).
+  // ⚠ Every existing row defaults to 'place' — the admin re-classifies in Settings,
+  // and THAT conversion (not this migration) moves the referencing orders.
+  try {
+    db.run("ALTER TABLE pickup_locations ADD COLUMN kind TEXT DEFAULT 'place'");
+  } catch (e) {}
+  try {
+    db.run('ALTER TABLE pickup_locations ADD COLUMN friend_id INTEGER');
+  } catch (e) {}
+
   // Migration: Add pickup_location_id and pickup_location_note to orders
   try {
     db.run('ALTER TABLE orders ADD COLUMN pickup_location_id INTEGER');
@@ -529,6 +543,15 @@ function initDb() {
   }
   try {
     db.run('ALTER TABLE orders ADD COLUMN pickup_location_note TEXT');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+  // Migration (PO 2026-12-12): WHO takes the bag over, when it is not the friend who
+  // ordered it — a `pickup_locations` row of kind 'person'. `pickup_location_id` then
+  // holds the PLACE the collector's bundle goes to (inherited or admin-assigned, NULL
+  // while unknown). `helpers/pickup.js` is the only writer.
+  try {
+    db.run('ALTER TABLE orders ADD COLUMN pickup_collector_id INTEGER');
   } catch (e) {
     // Column already exists, ignore
   }
@@ -1157,6 +1180,7 @@ function initDb() {
       active INTEGER DEFAULT 1,
       pickup_location_id INTEGER,
       pickup_location_note TEXT,
+      pickup_collector_id INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(host_friend_id, cycle_id),
       FOREIGN KEY (host_friend_id) REFERENCES friends(id) ON DELETE CASCADE,
@@ -1178,6 +1202,13 @@ function initDb() {
   }
   try {
     db.run('ALTER TABLE guest_order_links ADD COLUMN pickup_location_note TEXT');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+  // The collector column, same store rule as the two above (PO 2026-12-12) — CREATE
+  // and ALTER both, because the table already exists in production.
+  try {
+    db.run('ALTER TABLE guest_order_links ADD COLUMN pickup_collector_id INTEGER');
   } catch (e) {
     // Column already exists, ignore
   }

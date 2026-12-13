@@ -26,10 +26,28 @@ const savingPayment = ref(false)
 const error = ref('')
 const successMessage = ref('')
 
-// Pickup locations
+// Pickup locations — PLACES and PEOPLE (PO 2026-12-12, learnings 06 §collectors).
+// One table, one list from the server; the card renders it as two sections.
 const pickupLocations = ref([])
 const newLocationName = ref('')
 const newLocationAddress = ref('')
+const newLocationKind = ref('place')
+// Friends for a person row's „Je to priateľ" link (id + name only is used).
+const friendOptions = ref([])
+const pickupSections = computed(() => [
+  {
+    kind: 'place',
+    title: 'Odberné miesta',
+    hint: 'Všeobecné miesta bez konkrétnej osoby, napr. Neškôlka.',
+    rows: pickupLocations.value.filter((loc) => loc.kind !== 'person'),
+  },
+  {
+    kind: 'person',
+    title: 'Osoby, ktoré preberajú za iných',
+    hint: 'Priateľ si pri objednávke vyberie osobu, od ktorej si kávu prevezme. Miesto sa zdedí z objednávky prepojeného priateľa, alebo sa nastaví ručne v objednávkach.',
+    rows: pickupLocations.value.filter((loc) => loc.kind === 'person'),
+  },
+])
 const editingLocationId = ref(null)
 const editingLocationName = ref('')
 const editingLocationAddress = ref('')
@@ -93,6 +111,15 @@ async function loadSettings() {
     error.value = e.message
   } finally {
     loading.value = false
+  }
+
+  // The friend list behind a person row's link. Its own try, after the main load: a
+  // failure here leaves the selects with the „bez účtu" option only, and the
+  // rest of the page — the operator's route back to a working state — untouched.
+  try {
+    friendOptions.value = (await api.getFriends()).map((f) => ({ id: f.id, name: f.name }))
+  } catch {
+    friendOptions.value = []
   }
 
   // ⚠ AFTER the main load and OUTSIDE its try, so a Google problem can never take the
@@ -277,7 +304,11 @@ async function addLocation() {
   if (!newLocationName.value.trim()) return
   error.value = ''
   try {
-    await api.createPickupLocation({ name: newLocationName.value.trim(), address: newLocationAddress.value.trim() })
+    await api.createPickupLocation({
+      name: newLocationName.value.trim(),
+      address: newLocationAddress.value.trim(),
+      kind: newLocationKind.value,
+    })
     newLocationName.value = ''
     newLocationAddress.value = ''
     pickupLocations.value = await api.getAllPickupLocations()
@@ -326,6 +357,34 @@ async function toggleLocationType(loc, field, value) {
   } catch (e) {
     error.value = e.message
   }
+}
+
+// Re-classify a row. ⚠ This MOVES every order that points at it (the server does it
+// in one transaction), so it asks first — it is one click away from „Upraviť".
+async function setLocationKind(loc, kind) {
+  const question = kind === 'person'
+    ? `Označiť „${loc.name}" ako osobu? Objednávky, ktoré ju majú ako miesto, ju budú mať ako preberajúcu osobu.`
+    : `Označiť „${loc.name}" ako odberné miesto? Objednávky, ktoré ju majú ako preberajúcu osobu, ju budú mať ako miesto.`
+  if (!window.confirm(question)) return
+  error.value = ''
+  try {
+    await api.updatePickupLocation(loc.id, { kind })
+    pickupLocations.value = await api.getAllPickupLocations()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+// `v-model`-free on purpose: the select shows the stored link, and a refused change
+// snaps back because the list is re-read either way.
+async function setLocationFriend(loc, value) {
+  error.value = ''
+  try {
+    await api.updatePickupLocation(loc.id, { friend_id: value === '' ? null : Number(value) })
+  } catch (e) {
+    error.value = e.message
+  }
+  pickupLocations.value = await api.getAllPickupLocations()
 }
 
 async function deleteLocation(id) {
@@ -660,16 +719,31 @@ async function savePaymentSettings() {
         <CardHeader>
           <CardTitle>Miesta vyzdvihnutia</CardTitle>
           <CardDescription>
-            Miesta, kde si priatelia môžu vyzdvihnúť objednanú kávu alebo pečivo.
-            Pri odoslaní objednávky si vyberajú jedno z týchto miest.
+            Kde alebo od koho si priatelia môžu vyzdvihnúť objednanú kávu alebo pečivo.
+            Pri odoslaní objednávky si vyberajú jedno odberné miesto alebo jednu osobu.
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
-          <!-- Existing locations -->
-          <div v-if="pickupLocations.length > 0" class="space-y-2">
+          <!-- Existing rows, in two sections: PLACES, then PEOPLE (PO 2026-12-12).
+               One list from the server; a row moves between the sections through
+               its menu („Je to osoba" / „Je to miesto"). -->
+          <div
+            v-for="section in pickupSections"
+            :key="section.kind"
+            class="space-y-2"
+            :data-testid="`pickup-section-${section.kind}`"
+          >
+            <div>
+              <div class="text-sm font-semibold">{{ section.title }}</div>
+              <div class="text-xs text-muted-foreground">{{ section.hint }}</div>
+            </div>
+            <div v-if="section.rows.length === 0" class="text-sm text-muted-foreground py-1">
+              {{ section.kind === 'person' ? 'Zatiaľ žiadne osoby.' : 'Zatiaľ žiadne miesta.' }}
+            </div>
             <div
-              v-for="loc in pickupLocations"
+              v-for="loc in section.rows"
               :key="loc.id"
+              :data-testid="`pickup-row-${loc.id}`"
               :class="['flex items-center gap-3 px-3 py-2 rounded-lg border', !loc.active ? 'opacity-50 bg-muted' : '']"
             >
               <template v-if="editingLocationId === loc.id">
@@ -687,6 +761,25 @@ async function savePaymentSettings() {
                     <span v-if="loc.address" class="text-sm text-muted-foreground">· {{ loc.address }}</span>
                   </div>
                 </div>
+                <!-- Which FRIEND this person is — the source of the inherited place:
+                     when that friend picks a place for their own order, everyone who
+                     chose this person follows. Optional (not every collector orders). -->
+                <label
+                  v-if="section.kind === 'person'"
+                  class="flex items-center gap-1 text-xs text-muted-foreground flex-shrink-0"
+                  title="Účet priateľa, ktorým táto osoba je. Miesto, ktoré si vyberie pri vlastnej objednávke, zdedia všetci, čo si vybrali túto osobu."
+                >
+                  Účet priateľa:
+                  <select
+                    :value="loc.friend_id ?? ''"
+                    class="h-8 max-w-[11rem] rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                    :data-testid="`pickup-friend-${loc.id}`"
+                    @change="setLocationFriend(loc, $event.target.value)"
+                  >
+                    <option value="">— bez účtu —</option>
+                    <option v-for="f in friendOptions" :key="f.id" :value="f.id">{{ f.name }}</option>
+                  </select>
+                </label>
                 <label class="flex items-center gap-1 text-xs cursor-pointer flex-shrink-0" :class="loc.for_coffee ? 'text-foreground' : 'text-muted-foreground'">
                   <input type="checkbox" :checked="loc.for_coffee" @change="toggleLocationType(loc, 'for_coffee', $event.target.checked)" class="rounded" />
                   Káva
@@ -709,6 +802,11 @@ async function savePaymentSettings() {
                     class="absolute right-0 top-full mt-1 z-10 bg-popover border rounded-md shadow-md py-1 min-w-[140px]"
                   >
                     <button class="w-full text-left px-3 py-1.5 text-sm hover:bg-muted" @click="startEditLocation(loc); openMenuId = null">Upraviť</button>
+                    <button
+                      class="w-full text-left px-3 py-1.5 text-sm hover:bg-muted"
+                      :data-testid="`pickup-kind-${loc.id}`"
+                      @click="setLocationKind(loc, section.kind === 'person' ? 'place' : 'person'); openMenuId = null"
+                    >{{ section.kind === 'person' ? 'Je to miesto' : 'Je to osoba' }}</button>
                     <button class="w-full text-left px-3 py-1.5 text-sm hover:bg-muted" @click="toggleLocationActive(loc); openMenuId = null">
                       {{ loc.active ? 'Deaktivovať' : 'Aktivovať' }}
                     </button>
@@ -718,15 +816,20 @@ async function savePaymentSettings() {
               </template>
             </div>
           </div>
-          <div v-else class="text-sm text-muted-foreground py-2">
-            Zatiaľ žiadne miesta. Pridajte prvé miesto vyzdvihnutia.
-          </div>
 
           <!-- Add new location -->
           <div class="pt-4 border-t space-y-2">
-            <Label>Pridať nové miesto</Label>
+            <Label>Pridať nové miesto alebo osobu</Label>
             <div class="flex gap-2">
-              <Input v-model="newLocationName" placeholder="Názov" class="flex-1" />
+              <select
+                v-model="newLocationKind"
+                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                data-testid="pickup-new-kind"
+              >
+                <option value="place">Miesto</option>
+                <option value="person">Osoba</option>
+              </select>
+              <Input v-model="newLocationName" :placeholder="newLocationKind === 'person' ? 'Meno' : 'Názov'" class="flex-1" />
               <Input v-model="newLocationAddress" placeholder="Adresa (voliteľné)" class="flex-1" />
               <Button @click="addLocation" :disabled="!newLocationName.trim()">Pridať</Button>
             </div>
