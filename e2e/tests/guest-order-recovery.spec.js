@@ -566,11 +566,13 @@ test.describe('UC-GR-001/002 — order_token alone is the credential', () => {
     const body = await viaCanonical.json()
     expect(JSON.stringify(await viaPair.json())).toBe(JSON.stringify(body))
 
-    // statusPayload is EXTENDED, never reshaped (GSO-T4/T6).
+    // statusPayload is EXTENDED, never reshaped (GSO-T4/T6). `issues` joined on
+    // 2026-12-13 (learnings 18): the late / undelivered lines of the sub-order.
     expect(Object.keys(body).sort()).toEqual([
-      'availability', 'cycle', 'editable', 'host', 'invite_request', 'items',
+      'availability', 'cycle', 'editable', 'host', 'invite_request', 'issues', 'items',
       'items_editable', 'order', 'payment', 'products',
     ])
+    expect(body.issues).toEqual({ later: [], undelivered: [] })
     expect(body.editable).toBe(true)
     expect(body.items_editable).toBe(true)
   })

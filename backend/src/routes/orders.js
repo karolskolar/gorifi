@@ -6,6 +6,7 @@ import { packOrder, unpackOrder, packingItemStats, orderLedgerAmount, postedAmou
 import { gramsByProductFromItems, stockViolations } from '../helpers/stock.js';
 import { basePriceForVariant, applyMarkup, roundMoney } from '../helpers/pricing.js';
 import { cycleSubOrdersByHost, loadSubOrder } from '../helpers/guest-orders.js';
+import { orderIssues } from '../helpers/undelivered.js';
 import {
   readHandedOverFlag, partyDelivery, inheritingGuests, orderStage, guestOrderStage,
 } from '../helpers/handover.js';
@@ -162,7 +163,10 @@ router.get('/cycle/:cycleId/friend/:friendId', (req, res) => {
     pickup: order ? pickupOf(order) : null,
     friend: { id: friend.id, name: friend.name, packeta_address: friend.packeta_address || null },
     cycle: validation.cycle,
-    payment: friendOrderPayment(order)
+    payment: friendOrderPayment(order),
+    // What happened to lines of this order after it was placed (learnings 18):
+    // late („dodám neskôr") and taken out as undelivered, with the money's fate.
+    issues: orderIssues({ orderId: order ? order.id : null })
   });
 });
 

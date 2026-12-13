@@ -402,6 +402,12 @@ public-flow smoke tests and the admin login/guard/logout UI flow.
   own source to pin that the reference question is asked in ONE place, since a second
   hand-written COUNT at the call site is exactly how this bug arrives. No auth test: the
   route is already in `ADMIN_ENDPOINTS`.
+- `tests/undelivered-items.spec.js` — undelivered order lines (PO 2026-12-13, learnings 18):
+  the refusals, the reduced order + total, the friend refund's one ledger row and lowered
+  `paid_amount`, the re-priced charge of a packed order, the undo, the emptied bag leaving
+  the board and the labels, the guest refund without a ledger row, the two admin screens;
+  „dodám neskôr" (split, the refused tap, „Dodané", the undo returning it late), the
+  overpayment claim, the `issues` block and `OrderIssues.vue` on the friend and guest screens.
 - `tests/pickup-collectors.spec.js` — PLACE vs PERSON (PO 2026-12-12, learnings 06
   §collectors): `pickup_locations.kind` + the friend link and their refusals, the public
   feed never publishing `friend_id`, a submit with `pickup_collector_id`, INHERITANCE of the

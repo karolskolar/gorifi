@@ -650,6 +650,9 @@ const submittedItemsTotal = computed(() => submittedLines.value.reduce((sum, lin
 /** The server's `pickup` block from the last order GET (`{id, note, name}` or null). */
 const orderPickup = ref(null)
 
+/** The server's `issues` block from the last order GET (learnings 18) — or null. */
+const orderIssues = ref(null)
+
 /**
  * The party's delivery target for the pickup badge — EXACTLY ONE of the three
  * (CLAUDE.md §Money & data: „exactly one of `pickup_location_id`/
@@ -716,6 +719,7 @@ const ownOrder = computed(() => {
     paid: !!order.value.paid,
     pickup: orderPickupText.value,
     canPay: hasPaymentSettings.value,
+    issues: orderIssues.value,
   }
 })
 
@@ -999,6 +1003,8 @@ async function loadOrderData() {
     // cart is deliberately empty.
     orderItems.value = Array.isArray(orderData.items) ? orderData.items : []
     orderPickup.value = orderData.pickup || null
+    // Late / undelivered lines of this order (learnings 18) — quoted, never derived.
+    orderIssues.value = orderData.issues || null
     applyOrderPayment(orderData)
     cycle.value = orderData.cycle
     friend.value = orderData.friend

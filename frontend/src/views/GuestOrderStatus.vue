@@ -9,6 +9,7 @@ import PaymentModal from '@/components/PaymentModal.vue'
 import GuestProductGrid from '@/components/GuestProductGrid.vue'
 import GuestInviteRequest from '@/components/GuestInviteRequest.vue'
 import CartLineList from '@/components/CartLineList.vue'
+import OrderIssues from '@/components/OrderIssues.vue'
 import CycleTimeline from '@/components/CycleTimeline.vue'
 import GuestDeliveryChoice from '@/components/GuestDeliveryChoice.vue'
 import { fmtEur } from '@/lib/money'
@@ -103,6 +104,8 @@ const cycle = ref(null)
 const host = ref(null)
 const order = ref(null)
 const items = ref([])
+// Late / undelivered lines of this sub-order (learnings 18) — the server's block.
+const issues = ref(null)
 const payment = ref(null)
 const editable = ref(false)
 // A SECOND, finer flag from the server (GSO-T6): once the admin records the payment,
@@ -271,6 +274,7 @@ function applyStatus(data) {
   host.value = data.host
   order.value = data.order
   items.value = data.items || []
+  issues.value = data.issues || null
   payment.value = data.payment
   editable.value = !!data.editable
   // Older payloads (before the paid freeze) carried only `editable`; fall back to it
@@ -735,6 +739,10 @@ async function submitEdit(body) {
             </div>
           </template>
         </div>
+
+        <!-- Late / undelivered lines (learnings 18), TY-form like the rest of the guest
+             surface. Not on a cancelled order — the whole order is called off there. -->
+        <OrderIssues v-if="!isCancelled" :issues="issues" tone="ty" />
 
         <!-- 20 §UC-GP-007 items 4-5 — the point card. On `packeta_address`, never on the
              fee, so a CANCELLED Packeta order (fee zeroed, point kept) still shows it. -->

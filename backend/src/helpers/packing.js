@@ -64,7 +64,7 @@ export function packOrder(order) {
 // nothing to correct (a pre-2026-10-01 charge never carried the fee) ⇒ no row.
 // A PAID leg is deliberately left as posted: the friend did transfer the fee, so
 // the resulting credit IS the refund the admin owes them.
-export function repriceCharge(orderId) {
+export function repriceCharge(orderId, note = 'Packeta zrušená') {
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!row || !row.packed) return 0;
   const now = orderLedgerAmount(row);
@@ -72,8 +72,8 @@ export function repriceCharge(orderId) {
   if (diff === 0) return 0;
   db.prepare(`
     INSERT INTO transactions (friend_id, order_id, type, amount, note)
-    VALUES (?, ?, 'charge', ?, 'Packeta zrušená')
-  `).run(row.friend_id, row.id, diff);
+    VALUES (?, ?, 'charge', ?, ?)
+  `).run(row.friend_id, row.id, diff, note);
   db.prepare('UPDATE orders SET packed_amount = ? WHERE id = ?').run(now, row.id);
   return diff;
 }

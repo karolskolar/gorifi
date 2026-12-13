@@ -37,6 +37,13 @@ const ADMIN_ENDPOINTS = [
   { method: 'patch', path: '/api/orders/cycle/1/friend/1/pickup', data: { pickup_location_id: 1 } },
   // GSO-T7: the guest half of the per-item Distribution checkbox.
   { method: 'patch', path: '/api/guest-order-items/1/packed' },
+  { method: 'get', path: '/api/undelivered/cycle/1' },
+  { method: 'post', path: '/api/undelivered' },
+  { method: 'post', path: '/api/undelivered/refund' },
+  { method: 'delete', path: '/api/undelivered/1' },
+  { method: 'post', path: '/api/undelivered/later' },
+  { method: 'post', path: '/api/undelivered/later/delivered' },
+  { method: 'post', path: '/api/undelivered/1/overpaid' },
   // 16 §UC-DP-003 / §UC-DP-013 item 2 (DP-T2): the distribution read. ⚠ It has
   // ALWAYS been `requireAdmin` (routes/cycles.js, the `/:id/distribution` handler) —
   // what was missing until this row is the REGRESSION NET, not the guard. It is the
