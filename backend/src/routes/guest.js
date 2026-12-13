@@ -18,6 +18,7 @@ import { uniqueGuestToken, currentOpenCycle } from '../helpers/standing-link.js'
 import { joinWaitlist, purgeWaitlistOnOrder } from '../helpers/guest-waitlist.js';
 // WA-T1 (21 §UC-WA-002): the checkout INSERT derives `guest_orders.phone_e164`.
 import { toE164 } from '../helpers/phone.js';
+import { orderIssues } from '../helpers/undelivered.js';
 
 const router = Router();
 
@@ -826,6 +827,8 @@ function statusPayload(link, cycle, order) {
     // payment data for one sub-order is the bug that helper exists to make
     // impossible, so nothing is composed here. Change it there.
     payment: guestPaymentBlock(order, cycle.name),
+    // Late / undelivered lines of this sub-order and the money's fate (learnings 18).
+    issues: orderIssues({ guestOrderId: order.id }),
     editable,
     items_editable: itemsEditable,
     // GSO-T10 (§Lead Capture): the low-key "ask for your own account" CTA. The

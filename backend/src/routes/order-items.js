@@ -29,6 +29,15 @@ router.patch('/:id/packed', (req, res) => {
     return res.status(400).json({ error: 'Len odoslané objednávky môžu byť označené ako zabalené' });
   }
 
+  // A „dodám neskôr" line (learnings 18) is ticked BY its flag — un-ticking it here
+  // would leave a flagged, unticked row. It is resolved on the „Nedodané" page.
+  if (item.deferred) {
+    return res.status(409).json({
+      error: 'Položka je označená „dodám neskôr" — vyriešte ju v časti Nedodané.',
+      reason: 'deferred',
+    });
+  }
+
   const newPacked = item.packed ? 0 : 1;
 
   // ⚠ STAGE ORDER (DP-T4, 16 §UC-DP-007): un-checking an item whose parent order is

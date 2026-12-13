@@ -101,6 +101,7 @@ import LandingStateModal from '@/components/LandingStateModal.vue'
 // no step array of its own — it hands `:cycle` over and 17 decides which step is
 // „now".
 import CartLineList from '@/components/CartLineList.vue'
+import OrderIssues from '@/components/OrderIssues.vue'
 import CycleTimeline from '@/components/CycleTimeline.vue'
 // 18 §UC-PI-009 — „Moje objednávky". `lib/order-lines.js` is the ONE home of the
 // mapping from a server `order_items` row into `CartLineList`'s line shape (PI-T5
@@ -2083,6 +2084,8 @@ async function loadRoundLines(id) {
     roundLines.value[id] = {
       lines: orderLines(data?.items),
       extras: deliveryExtras(data?.order?.delivery_fee),
+      // Late / undelivered lines of that round's order (learnings 18).
+      issues: data?.issues || null,
       // ⚠ THE TOTAL IS RE-QUOTED FROM THIS FETCH, and that is a fix, not a
       // convenience (PI-T6 review). The header's `round.orderTotal` comes from
       // `cycles`, seeded from the auth handshake and **never reloaded in-session** —
@@ -2873,6 +2876,9 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
               :purpose-order="lockedOwnOrder.purposeOrder"
               line-testid="own-order-line"
             />
+            <!-- Late / undelivered lines (learnings 18): the order must never just get
+                 shorter without saying why. Renders nothing when there is nothing. -->
+            <OrderIssues :issues="lockedOwnOrder.issues" />
           </div>
 
           <!-- ⚠ `paymentTotal`, i.e. goods + `delivery_fee` (04 resolved conflict
@@ -3134,6 +3140,10 @@ defineExpose({ openProfileModal, openInviteModal, openMenu, backHome, appbar })
             :items="roundLines[round.id].lines"
             :extras="roundLines[round.id].extras"
             line-testid="history-line"
+          />
+          <OrderIssues
+            v-if="!roundPending[round.id] && !roundError[round.id] && roundLines[round.id]"
+            :issues="roundLines[round.id].issues"
           />
         </div>
       </div>

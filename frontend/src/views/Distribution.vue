@@ -405,6 +405,9 @@ async function toggleItem(friend, group, item) {
   // guest bag the gate is EITHER the guest's own hand-over or the host's (the
   // host's own order would otherwise be un-packed by the guest's uncheck).
   if (itemLocked(friend, group)) return
+  // A „dodám neskôr" line is ticked by its flag (learnings 18): the server refuses
+  // the toggle (409 `deferred`), and its own buttons resolve it.
+  if (item.deferred) return
 
   setItemPending(key, true)
   error.value = ''
@@ -440,6 +443,95 @@ async function toggleItem(friend, group, item) {
 
 function isItemChecked(item) {
   return !!item.packed
+}
+
+// ---- undelivered lines (PO 2026-12-13, learnings 18) -----------------------------
+//
+// The roastery did not send a coffee: the admin takes the line (or part of its
+// quantity) OUT of the order and packs the rest. The server reduces the item rows
+// and the order's total, so the board simply re-fetches — never a client patch of
+// a row whose `total`, `kg` and packing gate all just moved.
+const canMarkUndelivered = computed(() => ['locked', 'completed'].includes(cycle.value?.status))
+
+function partyUndelivered(friend) {
+  return [
+    ...(friend.undelivered || []),
+    ...(friend.guest_orders || []).flatMap((guest) => guest.undelivered || []),
+  ]
+}
+
+async function markItemUndelivered(friend, group, item) {
+  if (!canMarkUndelivered.value) return
+  let quantity = item.quantity
+  if (item.quantity > 1) {
+    const raw = window.prompt(
+      `Koľko kusov „${item.product_name}" nedorazilo? (1 – ${item.quantity})`,
+      String(item.quantity)
+    )
+    if (raw === null) return
+    quantity = Number(raw)
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > item.quantity) {
+      error.value = 'Neplatný počet kusov'
+      return
+    }
+  } else if (!window.confirm(`Označiť „${item.product_name}" ako nedodané? Suma objednávky sa zníži.`)) {
+    return
+  }
+  error.value = ''
+  try {
+    await api.markUndelivered(group.kind === 'guest' ? 'guest' : 'friend', item.id, quantity)
+  } catch (e) {
+    error.value = e.message
+  }
+  await loadData()
+}
+
+function askPieces(item, question) {
+  if (item.quantity <= 1) return 1
+  const raw = window.prompt(`${question} (1 – ${item.quantity})`, String(item.quantity))
+  if (raw === null) return null
+  const quantity = Number(raw)
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > item.quantity) {
+    error.value = 'Neplatný počet kusov'
+    return null
+  }
+  return quantity
+}
+
+// „Dodám neskôr": the line stays in the order (and its price), ticked and flagged,
+// so the bag can be packed and handed over without it.
+async function markItemLater(group, item) {
+  if (!canMarkUndelivered.value || item.deferred) return
+  const quantity = askPieces(item, `Koľko kusov „${item.product_name}" dodáte neskôr?`)
+  if (quantity === null) return
+  error.value = ''
+  try {
+    await api.markLater(group.kind === 'guest' ? 'guest' : 'friend', item.id, quantity)
+  } catch (e) {
+    error.value = e.message
+  }
+  await loadData()
+}
+
+async function resolveItemLater(group, item) {
+  error.value = ''
+  try {
+    await api.resolveLater(group.kind === 'guest' ? 'guest' : 'friend', item.id)
+  } catch (e) {
+    error.value = e.message
+  }
+  await loadData()
+}
+
+async function restoreUndeliveredRecord(record) {
+  if (!window.confirm(`Vrátiť ${record.quantity} ks „${record.product_name}" späť do objednávky?`)) return
+  error.value = ''
+  try {
+    await api.restoreUndelivered(record.id)
+  } catch (e) {
+    error.value = e.message
+  }
+  await loadData()
 }
 
 function totalItemCount(friend) {
@@ -1317,6 +1409,15 @@ async function confirmHandover() {
           >
             Vytlačiť štítky
           </Button>
+          <!-- Undelivered lines (learnings 18): the by-coffee list, the taken lines
+               and the refunds live on their own page. -->
+          <Button
+            variant="secondary"
+            data-testid="board-undelivered"
+            @click="router.push(`/admin/cycle/${cycleId}/undelivered`)"
+          >
+            Nedodané
+          </Button>
           <Button variant="secondary" @click="printDistribution">
             Tlačiť
           </Button>
@@ -2025,9 +2126,11 @@ async function confirmHandover() {
                     :title="itemLocked(friend, group) ? 'Najprv zrušte odovzdanie' : ''"
                     class="flex items-center gap-2.5 border rounded-lg px-3 py-2.5 cursor-pointer transition-all select-none print:border-gray-300"
                     :class="[
-                      isItemChecked(item)
-                        ? 'bg-green-50 border-green-200 opacity-50 dark:bg-green-950/20 dark:border-green-800'
-                        : 'bg-card border-border hover:border-muted-foreground/30',
+                      item.deferred
+                        ? 'bg-amber-50 border-amber-200 dark:bg-amber-950/20 dark:border-amber-800'
+                        : isItemChecked(item)
+                          ? 'bg-green-50 border-green-200 opacity-50 dark:bg-green-950/20 dark:border-green-800'
+                          : 'bg-card border-border hover:border-muted-foreground/30',
                       isItemPending(group.kind, item) ? 'animate-pulse ring-2 ring-primary/40 print:ring-0 print:animate-none' : ''
                     ]"
                   >
@@ -2041,7 +2144,7 @@ async function confirmHandover() {
                       :disabled="itemLocked(friend, group)"
                       class="w-5 h-5 accent-green-500 shrink-0 pointer-events-none print:hidden"
                     />
-                    <div class="flex-1 min-w-0" :class="isItemChecked(item) ? 'line-through' : ''">
+                    <div class="flex-1 min-w-0" :class="isItemChecked(item) && !item.deferred ? 'line-through' : ''">
                       <div class="font-semibold text-sm">{{ item.product_name }}<span v-if="item.variant_label" class="font-normal text-muted-foreground"> — {{ item.variant_label }}</span></div>
                       <div class="flex gap-1 mt-1 flex-wrap">
                         <Badge
@@ -2069,6 +2172,48 @@ async function confirmHandover() {
                         </Badge>
                       </div>
                     </div>
+                    <!-- The roastery did not send this coffee (learnings 18): take the
+                         line out of the order. `.stop` — the row's own click ticks it. -->
+                    <!-- „Dodám neskôr": the line is ticked BY its flag. Its own badge and
+                         its own „Dodané" — the row's tap does nothing on it. -->
+                    <Badge
+                      v-if="item.deferred"
+                      variant="outline"
+                      class="shrink-0 text-[11px] border-amber-400 text-amber-700 bg-amber-50"
+                      :data-testid="`item-later-badge-${group.kind === 'guest' ? 'guest' : 'friend'}-${item.id}`"
+                    >
+                      dodám neskôr
+                    </Badge>
+                    <button
+                      v-if="item.deferred"
+                      type="button"
+                      class="shrink-0 rounded border border-green-300 px-2 py-1 text-xs text-green-700 hover:bg-green-50 print:hidden"
+                      :data-testid="`item-later-delivered-${group.kind === 'guest' ? 'guest' : 'friend'}-${item.id}`"
+                      title="Káva dorazila a bola odovzdaná"
+                      @click.stop="resolveItemLater(group, item)"
+                    >
+                      Dodané
+                    </button>
+                    <button
+                      v-if="canMarkUndelivered && !item.deferred"
+                      type="button"
+                      class="shrink-0 rounded border border-amber-300 px-2 py-1 text-xs text-amber-700 hover:bg-amber-50 print:hidden"
+                      :data-testid="`item-later-${group.kind === 'guest' ? 'guest' : 'friend'}-${item.id}`"
+                      title="Káva príde neskôr — balík sa zabalí bez nej"
+                      @click.stop="markItemLater(group, item)"
+                    >
+                      Neskôr
+                    </button>
+                    <button
+                      v-if="canMarkUndelivered"
+                      type="button"
+                      class="shrink-0 rounded border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 print:hidden"
+                      :data-testid="`item-undelivered-${group.kind === 'guest' ? 'guest' : 'friend'}-${item.id}`"
+                      title="Káva nedorazila — vyradiť z objednávky"
+                      @click.stop="markItemUndelivered(friend, group, item)"
+                    >
+                      Nedodané
+                    </button>
                     <!-- Immediate feedback that this tap is being saved -->
                     <svg
                       v-if="isItemPending(group.kind, item)"
@@ -2083,6 +2228,34 @@ async function confirmHandover() {
                   </div>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- What was taken OUT of this party's bags as undelivered (learnings 18).
+                 Printed too: the picking sheet must say why a line is missing. -->
+            <div
+              v-if="partyUndelivered(friend).length"
+              class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 print:border-gray-300 print:bg-transparent"
+              :data-testid="`undelivered-list-${rowTid(friend)}`"
+            >
+              <div class="font-semibold">Nedodané</div>
+              <div
+                v-for="record in partyUndelivered(friend)"
+                :key="'undelivered-' + record.id"
+                class="flex items-center gap-2 py-0.5"
+              >
+                <span class="flex-1 min-w-0">
+                  {{ record.quantity }} × {{ record.product_name }} · {{ record.variant_label ? record.variant_label : (record.variant === 'unit' ? 'ks' : record.variant) }}<span v-if="record.kind === 'guest' && !isGuestParty(friend)"> — hosť {{ record.party }}</span>
+                </span>
+                <button
+                  v-if="!record.refunded_at"
+                  type="button"
+                  class="text-xs underline print:hidden"
+                  :data-testid="`undelivered-restore-${record.id}`"
+                  @click="restoreUndeliveredRecord(record)"
+                >
+                  vrátiť do objednávky
+                </button>
               </div>
             </div>
 

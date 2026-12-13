@@ -6,6 +6,7 @@ import {
 } from '../helpers/analytics.js';
 import { requireAdmin } from '../middleware/admin-auth.js';
 import { cycleSubOrdersByHost, guestOrderStatus, loadSubOrder } from '../helpers/guest-orders.js';
+import { cycleRecordsByOrder } from '../helpers/undelivered.js';
 import { guestCycleItems } from '../helpers/guest-aggregation.js';
 import { bindValue } from '../helpers/bind-value.js';
 import { roundMoney } from '../helpers/pricing.js';
@@ -874,7 +875,7 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
 
   const distribution = friendsWithOrders.map(friend => {
     const items = db.prepare(`
-      SELECT oi.id, oi.packed, p.name as product_name, p.purpose, p.roast_type, p.variant_label, oi.variant, oi.quantity, oi.price
+      SELECT oi.id, oi.packed, oi.deferred, p.name as product_name, p.purpose, p.roast_type, p.variant_label, oi.variant, oi.quantity, oi.price
       FROM order_items oi
       JOIN products p ON p.id = oi.product_id
       WHERE oi.order_id = ?
@@ -1031,6 +1032,28 @@ router.get('/:id/distribution', requireAdmin, (req, res) => {
   }
   guestParties.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   distribution.push(...guestParties);
+
+  // Undelivered lines (PO 2026-12-13, learnings 18): what the admin took OUT of each
+  // bag, shown on the row beside what is left. A bag with NOTHING left — an own
+  // order with no line and no colleague bag travelling with it, or a Packeta guest
+  // whose every line was taken — is not a bag any more: it leaves the board (and
+  // every counter derived from it) instead of waiting for a „zabalené" nobody can
+  // give it. The „Nedodané" page still lists it, and that is where it is undone.
+  const undeliveredByOrder = cycleRecordsByOrder(req.params.id);
+  for (const party of distribution) {
+    party.undelivered = party.kind === 'guest'
+      ? (undeliveredByOrder.guests.get(party.guest_order_id) || [])
+      : (undeliveredByOrder.orders.get(party.order_id) || []);
+    for (const sub of party.guest_orders) {
+      sub.undelivered = undeliveredByOrder.guests.get(sub.id) || [];
+    }
+  }
+  for (let i = distribution.length - 1; i >= 0; i -= 1) {
+    const party = distribution[i];
+    if (party.items.length === 0 && party.guest_orders.length === 0 && party.undelivered.length > 0) {
+      distribution.splice(i, 1);
+    }
+  }
 
   // ── DP-T2 (§UC-DP-003): delivery, stage, weight, and the cycle's plan ───────
   //
@@ -1676,6 +1699,9 @@ function labelItems(rows) {
     purpose: row.purpose,
     variant: row.variant,
     variant_label: row.variant_label,
+    // „Dodám neskôr" (learnings 18): the sticker must not promise a coffee that is
+    // not in the bag. Present ONLY when set, so an ordinary label keeps its shape.
+    ...(row.deferred ? { deferred: 1 } : {}),
   }));
 }
 
@@ -1708,7 +1734,7 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
   `).all(req.params.id);
 
   const itemsFor = db.prepare(`
-    SELECT oi.quantity, oi.variant, p.name AS product_name, p.purpose, p.variant_label
+    SELECT oi.quantity, oi.variant, oi.deferred, p.name AS product_name, p.purpose, p.variant_label
     FROM order_items oi
     JOIN products p ON p.id = oi.product_id
     WHERE oi.order_id = ?
@@ -1724,8 +1750,9 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
 
   // A colleague's bag travels with its host's, so it carries the host's place AND
   // the host's collector — the admin hands the whole bundle to that one person.
+  const itemCountFor = db.prepare('SELECT COUNT(*) AS n FROM order_items WHERE order_id = ?');
   const guestLabelsFor = (host, place, collector = null) =>
-    liveSubOrders(host.friend_id).map((sub) => ({
+    liveSubOrders(host.friend_id).filter((sub) => (sub.items || []).length > 0).map((sub) => ({
       kind: 'guest',
       name: sub.guest_name,
       via: host.name,
@@ -1777,7 +1804,10 @@ router.get('/:id/labels', requireAdmin, (req, res) => {
     // A Packeta host still hands their colleagues' bags over in person, so those
     // guest labels carry the host's PICKUP point — which a Packeta order has none
     // of, hence the null. Rare, and a blank beats an invented address.
-    (isPacketa ? packetaBlock : pickupBlock).push(own, ...guestLabelsFor(order, place, collector));
+    // An order whose every line was taken out as undelivered (learnings 18) is not
+    // a bag: no sticker of its own. Its colleagues' bags still get theirs.
+    const hasLines = itemCountFor.get(order.order_id).n > 0;
+    (isPacketa ? packetaBlock : pickupBlock).push(...(hasLines ? [own] : []), ...guestLabelsFor(order, place, collector));
   }
 
   // §Edge Cases, "host has no own order at lock time": the query above starts

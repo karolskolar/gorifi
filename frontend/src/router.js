@@ -216,6 +216,11 @@ const routes = [
     name: 'cycle-labels',
     component: () => import('./views/AdminCycleLabels.vue')
   },
+  {
+    path: '/admin/cycle/:id/undelivered',
+    name: 'cycle-undelivered',
+    component: () => import('./views/AdminUndelivered.vue')
+  },
   // Legacy route for backward compatibility
   {
     path: '/order/:cycleId',

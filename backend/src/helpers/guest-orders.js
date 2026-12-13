@@ -118,6 +118,7 @@ function attachItems(orders) {
   const placeholders = orders.map(() => '?').join(',');
   const rows = db.prepare(`
     SELECT gi.id, gi.guest_order_id, gi.product_id, gi.variant, gi.quantity, gi.price, gi.packed,
+           gi.deferred,
            p.name AS product_name, p.variant_label, p.purpose, p.roast_type
     FROM guest_order_items gi
     JOIN products p ON p.id = gi.product_id

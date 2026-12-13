@@ -486,6 +486,24 @@ export const api = {
   // same `order_packed` field, since unchecking a bag un-packs the HOST's order.
   toggleGuestItemPacked: (itemId) => request(`/guest-order-items/${itemId}/packed`, { method: 'PATCH' }),
 
+  // Undelivered order lines (PO 2026-12-13, learnings 18): the roastery did not send
+  // a coffee, so the admin takes the line (or part of its quantity) out of the
+  // order. `kind` is 'friend' (an `order_items` id) or 'guest' (`guest_order_items`).
+  getUndelivered: (cycleId) => request(`/undelivered/cycle/${cycleId}`),
+  markUndelivered: (kind, itemId, quantity, note = null) =>
+    request('/undelivered', { method: 'POST', body: { kind, item_id: itemId, quantity, note } }),
+  restoreUndelivered: (recordId) => request(`/undelivered/${recordId}`, { method: 'DELETE' }),
+  // The admin sent the money back — `id` is the order's (friend) or sub-order's (guest).
+  settleUndeliveredRefund: (kind, id) =>
+    request('/undelivered/refund', { method: 'POST', body: { kind, id } }),
+  // „Dodám neskôr": the coffee is late — the line stays in the order, ticked + flagged.
+  markLater: (kind, itemId, quantity) =>
+    request('/undelivered/later', { method: 'POST', body: { kind, item_id: itemId, quantity } }),
+  resolveLater: (kind, itemId) =>
+    request('/undelivered/later/delivered', { method: 'POST', body: { kind, item_id: itemId } }),
+  // The party paid the ORIGINAL amount after the line was taken — it is now owed back.
+  claimUndeliveredOverpaid: (recordId) => request(`/undelivered/${recordId}/overpaid`, { method: 'POST' }),
+
   // Friends detail
   getFriendDetail: (id) => request(`/friends/${id}/detail`),
   getFriendBalance: (id) => request(`/friends/${id}/balance`),

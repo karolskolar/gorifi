@@ -502,6 +502,17 @@ function initDb() {
     // Column already exists, ignore
   }
 
+  // „Dodám neskôr" (PO 2026-12-13, learnings 18): the coffee is late, not cancelled.
+  // The line STAYS in the order (and in its price) and is written `packed = 1,
+  // deferred = 1` — ticked, so every packing / hand-over gate already treats the bag
+  // as complete without knowing this column, and flagged, so the screens can say the
+  // line is still owed. `helpers/undelivered.js` is the only writer.
+  try {
+    db.run('ALTER TABLE order_items ADD COLUMN deferred INTEGER DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+
   // Create pickup_locations table
   db.run(`
     CREATE TABLE IF NOT EXISTS pickup_locations (
@@ -1322,6 +1333,7 @@ function initDb() {
       quantity INTEGER NOT NULL DEFAULT 1,
       price REAL NOT NULL,
       packed INTEGER DEFAULT 0,
+      deferred INTEGER DEFAULT 0,
       FOREIGN KEY (guest_order_id) REFERENCES guest_orders(id) ON DELETE CASCADE,
       FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
     )
@@ -1359,6 +1371,51 @@ function initDb() {
       FOREIGN KEY (cycle_id) REFERENCES order_cycles(id) ON DELETE SET NULL
     )
   `);
+
+  // Undelivered order lines (PO 2026-12-13, learnings 18). The roastery did not send
+  // a coffee, so the admin takes the line (or part of its quantity) OUT of the order:
+  // `order_items` / `guest_order_items` are REDUCED (or the row deleted) and the taken
+  // quantity is recorded here — so every existing reader of the item tables (totals,
+  // kilos, stats, labels, the packing gate) sees the order as it will really be
+  // delivered, and only the new surfaces read this table. Exactly one of `order_id` /
+  // `guest_order_id` is set. `price` is the line's UNIT snapshot, `amount` = price ×
+  // quantity. `refund_due` = the party had already PAID when the line was taken;
+  // `refunded_at` = the admin sent the money back. `helpers/undelivered.js` is the
+  // ONLY writer. No FKs on purpose: the record must survive a re-imported product.
+  db.run(`
+    CREATE TABLE IF NOT EXISTS undelivered_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cycle_id INTEGER NOT NULL,
+      order_id INTEGER,
+      guest_order_id INTEGER,
+      product_id INTEGER NOT NULL,
+      variant TEXT NOT NULL,
+      quantity INTEGER NOT NULL,
+      price REAL NOT NULL,
+      amount REAL NOT NULL,
+      note TEXT,
+      item_packed INTEGER NOT NULL DEFAULT 0,
+      item_deferred INTEGER NOT NULL DEFAULT 0,
+      refund_due INTEGER NOT NULL DEFAULT 0,
+      refunded_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_undelivered_items_cycle ON undelivered_items(cycle_id)');
+  // `item_deferred`: the taken line was a „dodám neskôr" one — the undo returns it as
+  // such. An ALTER too, because the table reached staging before the column did.
+  try {
+    db.run('ALTER TABLE undelivered_items ADD COLUMN item_deferred INTEGER NOT NULL DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+  // The guest half of „dodám neskôr" (see `order_items.deferred` above). The table is
+  // created further up without it, so the ALTER is what adds it everywhere.
+  try {
+    db.run('ALTER TABLE guest_order_items ADD COLUMN deferred INTEGER DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
 
   // The idempotency key of the waitlist write (UC-GL-004 rule 4): one row per
   // (host, phone_e164). PARTIAL, so rows whose phone does not normalise never collide —

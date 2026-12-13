@@ -16,6 +16,7 @@ import friendsRouter from './routes/friends.js';
 import ordersRouter from './routes/orders.js';
 import orderItemsRouter from './routes/order-items.js';
 import guestOrderItemsRouter from './routes/guest-order-items.js';
+import undeliveredRouter from './routes/undelivered.js';
 import adminRouter from './routes/admin.js';
 import transactionsRouter from './routes/transactions.js';
 import pickupLocationsRouter from './routes/pickup-locations.js';
@@ -134,6 +135,10 @@ app.use('/api/order-items', requireAdmin, orderItemsRouter);
 // the MIXED-auth /api/guest-orders router next door — nothing a host or a guest
 // does touches this flag.
 app.use('/api/guest-order-items', requireAdmin, guestOrderItemsRouter);
+// Undelivered order lines (PO 2026-12-13): the admin takes a coffee the roastery did
+// not send out of an order and records the refund. Admin only — whole mount gated,
+// every route in ADMIN_ENDPOINTS.
+app.use('/api/undelivered', requireAdmin, undeliveredRouter);
 // 19 §UC-GL-009: the admin's read + delete of the guest waitlist. Single-audience
 // (admin only), so the WHOLE mount is gated — the public signup is
 // `POST /api/guest/:token/waitlist` on the bare guest router above, never here.

@@ -59,6 +59,14 @@ router.patch('/:id/packed', (req, res) => {
     return res.status(400).json({ error: 'Zrušená objednávka hosťa sa nedá zabaliť' });
   }
 
+  // The guest half of the „dodám neskôr" guard in `routes/order-items.js`.
+  if (item.deferred) {
+    return res.status(409).json({
+      error: 'Položka je označená „dodám neskôr" — vyriešte ju v časti Nedodané.',
+      reason: 'deferred',
+    });
+  }
+
   const newPacked = item.packed ? 0 : 1;
   const ownOrder = hostOwnOrder(subOrder.host_friend_id, subOrder.cycle_id);
 

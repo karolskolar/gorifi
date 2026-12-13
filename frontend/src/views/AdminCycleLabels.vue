@@ -64,7 +64,9 @@ const sheets = computed(() => {
 
 function itemLine(item) {
   const spec = [item.purpose, variantText(item)].filter(Boolean).join(' · ')
-  return spec ? `${item.product_name} · ${spec}` : item.product_name
+  // „Dodám neskôr" (learnings 18): the coffee is NOT in this bag yet.
+  const later = item.deferred ? ' (dodám neskôr)' : ''
+  return (spec ? `${item.product_name} · ${spec}` : item.product_name) + later
 }
 
 // ── AUTO-FIT ─────────────────────────────────────────────────────────────────
